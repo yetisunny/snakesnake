@@ -13,7 +13,9 @@
     rgba(7, 11, 20, 0.54) 100%
   );
   overflow-y: auto;
-  transition: opacity 0.22s ease;
+  transition:
+    opacity 0.22s ease,
+    visibility 0.22s ease;
 }
 
 #lobby-overlay {
@@ -27,6 +29,8 @@
 .overlay.hidden {
   opacity: 0;
   pointer-events: none !important;
+  /* Children with their own pointer-events would still catch swipes meant for the game. */
+  visibility: hidden;
 }
 
 .overlay.hidden > * {
