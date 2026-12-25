@@ -1,0 +1,237 @@
+import {
+  BoxGeometry,
+  ConeGeometry,
+  CylinderGeometry,
+  Group,
+  IcosahedronGeometry,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  MeshPhongMaterial,
+  OctahedronGeometry,
+  type BufferGeometry,
+  type Material,
+} from 'three';
+import type { FighterId } from '../config/fighters';
+
+type Triple = readonly [number, number, number];
+const NO_TURN: Triple = [0, 0, 0];
+const FULL_SIZE: Triple = [1, 1, 1];
+
+type Paint = 'accent' | 'glow' | 'white' | 'dark';
+
+interface Part {
+  shape: BufferGeometry;
+  paint: Paint;
+  at: Triple;
+  turn?: Triple;
+  scale?: Triple;
+  /** Adds the same part on the left side. `at` is the right one. */
+  mirrored?: boolean;
+}
+
+/** A pair of arms or legs, swinging from `at` and its mirror image. */
+interface Limbs {
+  radius: number;
+  length: number;
+  paint: Paint;
+  at: Triple;
+}
+
+interface Blueprint {
+  parts: readonly Part[];
+  legs: Limbs;
+  arms: Limbs;
+  flames: { at: Triple; scale: number; mirrored?: boolean };
+}
+
+const box = (w: number, h: number, d: number) => new BoxGeometry(w, h, d);
+const tube = (top: number, bottom: number, h: number, sides: number) =>
+  new CylinderGeometry(top, bottom, h, sides);
+const cone = (r: number, h: number, sides: number) => new ConeGeometry(r, h, sides);
+
+/** Fighters face towards -Z and stand on Y = 0. Shapes are shared by all riders. */
+const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
+  strider: {
+    parts: [
+      { shape: box(0.46, 0.58, 0.3), paint: 'white', at: [0, 0.88, 0] },
+      { shape: box(0.49, 0.15, 0.32), paint: 'accent', at: [0, 0.92, 0] },
+      { shape: new OctahedronGeometry(0.24, 1), paint: 'white', at: [0, 1.4, 0] },
+      { shape: box(0.3, 0.11, 0.14), paint: 'glow', at: [0, 1.41, -0.17] },
+      { shape: box(0.38, 0.4, 0.16), paint: 'dark', at: [0, 0.9, 0.22] },
+      { shape: tube(0.06, 0.08, 0.2, 6), paint: 'dark', at: [0.12, 0.68, 0.24], mirrored: true },
+    ],
+    legs: { radius: 0.085, length: 0.56, paint: 'dark', at: [0.14, 0.58, 0] },
+    arms: { radius: 0.065, length: 0.46, paint: 'accent', at: [0.31, 1.08, 0] },
+    flames: { at: [0.12, 0.36, 0.24], scale: 1, mirrored: true },
+  },
+  viper: {
+    parts: [
+      {
+        shape: cone(0.42, 0.95, 4),
+        paint: 'white',
+        at: [0, 0.82, -0.05],
+        turn: [-Math.PI / 2, 0, Math.PI / 4],
+      },
+      { shape: box(0.26, 0.16, 0.36), paint: 'glow', at: [0, 1.04, -0.1] },
+      {
+        shape: box(0.06, 0.28, 0.46),
+        paint: 'accent',
+        at: [0.36, 0.92, 0.18],
+        turn: [0, 0, -0.35],
+        mirrored: true,
+      },
+      {
+        shape: tube(0.11, 0.14, 0.28, 6),
+        paint: 'dark',
+        at: [0, 0.72, 0.42],
+        turn: [Math.PI * 0.32, 0, 0],
+      },
+    ],
+    legs: { radius: 0.075, length: 0.5, paint: 'dark', at: [0.18, 0.54, 0] },
+    arms: { radius: 0.05, length: 0.34, paint: 'accent', at: [0.34, 0.88, -0.05] },
+    flames: { at: [0, 0.44, 0.56], scale: 1.3 },
+  },
+  hopper: {
+    parts: [
+      { shape: new IcosahedronGeometry(0.34), paint: 'white', at: [0, 0.86, 0] },
+      { shape: box(0.34, 0.13, 0.14), paint: 'glow', at: [0, 0.94, -0.28] },
+      {
+        shape: cone(0.07, 0.48, 5),
+        paint: 'accent',
+        at: [0.14, 1.36, 0.04],
+        turn: [-0.2, 0, -0.18],
+        mirrored: true,
+      },
+      { shape: box(0.28, 0.28, 0.16), paint: 'dark', at: [0, 0.84, 0.3] },
+    ],
+    legs: { radius: 0.1, length: 0.62, paint: 'accent', at: [0.22, 0.62, 0] },
+    arms: { radius: 0.06, length: 0.38, paint: 'dark', at: [0.34, 0.92, -0.06] },
+    flames: { at: [0.08, 0.48, 0.32], scale: 0.9, mirrored: true },
+  },
+  titan: {
+    parts: [
+      { shape: box(0.68, 0.66, 0.44), paint: 'dark', at: [0, 0.92, 0] },
+      { shape: box(0.56, 0.28, 0.48), paint: 'accent', at: [0, 0.98, 0] },
+      { shape: box(0.34, 0.28, 0.32), paint: 'white', at: [0, 1.4, 0] },
+      { shape: box(0.26, 0.09, 0.1), paint: 'glow', at: [0, 1.41, -0.14] },
+      { shape: tube(0.14, 0.14, 0.68, 7), paint: 'white', at: [0.2, 0.96, 0.32], mirrored: true },
+      { shape: tube(0.15, 0.15, 0.14, 7), paint: 'accent', at: [0.2, 0.96, 0.32], mirrored: true },
+    ],
+    legs: { radius: 0.12, length: 0.56, paint: 'dark', at: [0.2, 0.58, 0] },
+    arms: { radius: 0.1, length: 0.52, paint: 'white', at: [0.44, 1.12, 0] },
+    flames: { at: [0.2, 0.38, 0.32], scale: 1.35, mirrored: true },
+  },
+  mantis: {
+    parts: [
+      {
+        shape: new OctahedronGeometry(0.32),
+        paint: 'dark',
+        at: [0, 0.9, 0],
+        scale: [0.9, 1.3, 0.75],
+      },
+      { shape: cone(0.22, 0.42, 4), paint: 'white', at: [0, 1.38, -0.04], turn: [-0.35, 0, 0] },
+      { shape: box(0.28, 0.08, 0.14), paint: 'glow', at: [0, 1.36, -0.16] },
+      {
+        shape: box(0.05, 0.58, 0.2),
+        paint: 'accent',
+        at: [0.28, 1.16, 0.22],
+        turn: [-0.3, 0, -0.45],
+        mirrored: true,
+      },
+    ],
+    legs: { radius: 0.07, length: 0.58, paint: 'dark', at: [0.14, 0.58, 0] },
+    arms: { radius: 0.055, length: 0.48, paint: 'accent', at: [0.29, 1.06, 0] },
+    flames: { at: [0, 0.48, 0.26], scale: 1 },
+  },
+  astro: {
+    parts: [
+      { shape: tube(0.26, 0.24, 0.56, 7), paint: 'white', at: [0, 0.86, 0] },
+      { shape: new IcosahedronGeometry(0.28, 1), paint: 'white', at: [0, 1.38, 0] },
+      { shape: new IcosahedronGeometry(0.22, 1), paint: 'glow', at: [0, 1.38, -0.12] },
+      { shape: box(1.18, 0.06, 0.34), paint: 'accent', at: [0, 1.02, 0.24] },
+      { shape: box(0.34, 0.42, 0.2), paint: 'dark', at: [0, 0.92, 0.24] },
+    ],
+    legs: { radius: 0.085, length: 0.54, paint: 'white', at: [0.14, 0.56, 0] },
+    arms: { radius: 0.065, length: 0.44, paint: 'accent', at: [0.32, 1.04, 0] },
+    flames: { at: [0.1, 0.46, 0.26], scale: 1.05, mirrored: true },
+  },
+};
+
+const FLAME = cone(0.08, 0.52, 6).rotateX(Math.PI);
+
+type Pair<T> = [left: T, right: T];
+
+export interface FighterRig {
+  root: Group;
+  /** Holds the body, so it can lean and squash without moving the rider. */
+  body: Group;
+  legs: Pair<Group>;
+  arms: Pair<Group>;
+  flames: Mesh[];
+  dispose: () => void;
+}
+
+export function buildFighterRig(id: FighterId, color: number): FighterRig {
+  const paints: Record<Paint, Material> = {
+    accent: new MeshPhongMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.42,
+      shininess: 65,
+      flatShading: true,
+    }),
+    glow: new MeshBasicMaterial({ color }),
+    white: new MeshLambertMaterial({ color: 0xe2e8f0, flatShading: true }),
+    dark: new MeshLambertMaterial({ color: 0x263142, flatShading: true }),
+  };
+  const fire = new MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.92 });
+  const { parts, legs, arms, flames } = BLUEPRINTS[id];
+  const root = new Group();
+  const body = new Group();
+  root.add(body);
+
+  for (const { shape, paint, at, turn = NO_TURN, scale = FULL_SIZE, mirrored } of parts) {
+    for (const side of mirrored ? [1, -1] : [1]) {
+      const mesh = new Mesh(shape, paints[paint]);
+      mesh.position.set(at[0] * side, at[1], at[2]);
+      mesh.rotation.set(turn[0], turn[1] * side, turn[2] * side);
+      mesh.scale.set(...scale);
+      body.add(mesh);
+    }
+  }
+
+  const limbShapes: BufferGeometry[] = [];
+  const addLimbs = ({ radius, length, paint, at }: Limbs): Pair<Group> => {
+    const shape = tube(radius, radius * 0.8, length, 6);
+    limbShapes.push(shape);
+    const limb = (side: number) => {
+      const joint = new Group();
+      const mesh = new Mesh(shape, paints[paint]);
+      mesh.position.y = -length / 2;
+      joint.add(mesh);
+      joint.position.set(at[0] * side, at[1], at[2]);
+      body.add(joint);
+      return joint;
+    };
+    return [limb(-1), limb(1)];
+  };
+
+  return {
+    root,
+    body,
+    legs: addLimbs(legs),
+    arms: addLimbs(arms),
+    flames: (flames.mirrored ? [1, -1] : [1]).map((side) => {
+      const flame = new Mesh(FLAME, fire);
+      flame.position.set(flames.at[0] * side, flames.at[1], flames.at[2]);
+      flame.scale.setScalar(flames.scale);
+      flame.visible = false;
+      body.add(flame);
+      return flame;
+    }),
+    dispose: () => {
+      for (const item of [...Object.values(paints), fire, ...limbShapes]) item.dispose();
+    },
+  };
+}

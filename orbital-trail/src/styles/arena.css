@@ -1,0 +1,229 @@
+/* ==================== LOBBY FOOTER / ARENA & RULES ==================== */
+.lobby-footer {
+  background: var(--surface);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px 16px;
+  box-shadow: var(--shadow-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.arena-rules-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.planet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.section-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.planet-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 7px;
+  flex: 1;
+  min-width: 280px;
+}
+
+.planet-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-2);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    transform 0.1s ease;
+}
+
+.planet-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--border-strong);
+}
+
+.planet-btn:active {
+  transform: scale(0.98);
+}
+
+.planet-btn.active {
+  background: var(--accent-soft);
+  border-color: rgba(56, 189, 248, 0.52);
+  color: var(--text);
+}
+
+.planet-glyph {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.planet-btn.active .planet-glyph {
+  color: var(--accent);
+}
+
+.planet-meta {
+  min-width: 0;
+}
+.planet-btn strong {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.planet-btn span {
+  display: block;
+  font-size: 0.64rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.planet-btn.active span {
+  color: #bae6fd;
+}
+
+.options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.opt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.opt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.opt-chip:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--border-strong);
+}
+
+.opt-chip b {
+  color: var(--text);
+  font-weight: 800;
+}
+
+.launch-dock {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+@media (min-width: 960px) {
+  .lobby-footer {
+    padding-bottom: 14px;
+  }
+  .launch-dock {
+    margin-top: -64px;
+    padding: 0 16px 10px 0;
+    position: relative;
+    z-index: 2;
+    pointer-events: none;
+  }
+  .launch-dock > * {
+    pointer-events: auto;
+  }
+}
+
+.play-btn {
+  height: 44px;
+  padding: 0 26px;
+  border-radius: 12px;
+  border: none;
+  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+  color: #04131c;
+  font-size: 0.86rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  box-shadow:
+    0 8px 24px rgba(14, 165, 233, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition:
+    transform 0.1s ease,
+    filter 0.14s ease,
+    opacity 0.14s ease;
+  white-space: nowrap;
+}
+.play-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.play-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.play-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.sec-btn {
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    transform 0.1s ease;
+}
+.sec-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.sec-btn:active {
+  transform: scale(0.98);
+}

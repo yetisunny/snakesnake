@@ -1,0 +1,285 @@
+import { isArenaKey } from '../config/arenas';
+import { FIGHTERS, type Fighter } from '../config/fighters';
+import { PLAYER_COLORS } from '../config/players';
+import { SHARED_KEYS, SINGLE_PLAYER_KEYS } from '../input/keyboard';
+import type { TouchControls } from '../input/touch';
+import type { Lan } from '../lobby/lan';
+import type { Lobby, PlayMode, Slot } from '../lobby/lobby';
+import type { FighterPreviews } from '../render/fighterPreviews';
+import { byId, find, fromTemplate, onClick, setText } from './dom';
+
+type Tab = 'lan' | 'fighters' | 'arena';
+const TABS: readonly Tab[] = ['lan', 'fighters', 'arena'];
+const MODE_BUTTONS: Record<PlayMode, string> = {
+  SOLO: 'mode-solo',
+  LOCAL: 'mode-local',
+  LAN: 'mode-lan',
+};
+
+interface Card {
+  root: HTMLElement;
+  name: HTMLElement;
+  role: HTMLElement;
+  fighter: HTMLElement;
+  stats: HTMLElement[];
+  hint: HTMLElement;
+  kick: HTMLElement;
+  /** The small button that selects this card on phones. */
+  pill: HTMLElement;
+}
+
+export interface LobbyActions {
+  setMode: (mode: PlayMode) => void;
+  start: () => void;
+  click: (up: boolean) => void;
+}
+
+/** The start screen. It only reads the lobby and asks it for changes; it keeps no state itself. */
+export class LobbyView {
+  private readonly overlay = byId('lobby-overlay');
+  private readonly sheet = byId('lobby-sheet');
+  private readonly playButton = byId('btn-play', HTMLButtonElement);
+  private readonly cards: Card[];
+
+  constructor(
+    private readonly lobby: Lobby,
+    private readonly lan: Lan,
+    private readonly touch: TouchControls,
+    private readonly actions: LobbyActions,
+    previews: FighterPreviews,
+  ) {
+    this.cards = lobby.slots.map((_, i) => this.createCard(i, previews));
+    this.selectCard(0);
+    this.bindArena();
+
+    for (const [mode, id] of Object.entries(MODE_BUTTONS) as [PlayMode, string][]) {
+      onClick(id, () => {
+        actions.setMode(mode);
+        this.showTab(mode === 'LAN' ? 'lan' : 'fighters');
+      });
+    }
+    for (const tab of TABS) {
+      onClick(`tab-${tab}`, () => {
+        this.showTab(tab);
+      });
+    }
+    onClick('mobile-launch-summary', () => {
+      this.showTab(this.sheet.dataset.mobileTab === 'arena' ? 'fighters' : 'arena');
+    });
+    this.playButton.addEventListener('click', actions.start);
+    lobby.onChange(this.render);
+    this.render();
+  }
+
+  setVisible(visible: boolean): void {
+    this.overlay.classList.toggle('hidden', !visible);
+  }
+
+  showTab(tab: Tab): void {
+    this.sheet.dataset.mobileTab = tab;
+    for (const other of TABS) byId(`tab-${other}`).classList.toggle('active', other === tab);
+  }
+
+  readonly render = (): void => {
+    const { lobby, lan } = this;
+    for (const [mode, id] of Object.entries(MODE_BUTTONS)) {
+      byId(id).classList.toggle('active', mode === lobby.mode);
+    }
+    byId('tab-lan').classList.toggle('hidden-tab', lobby.mode !== 'LAN');
+    byId('solo-count-bar').hidden = lobby.mode !== 'SOLO';
+    byId('mobile-count-row').classList.toggle('hidden-row', lobby.mode !== 'SOLO');
+    for (const button of countButtons()) {
+      button.classList.toggle('active', Number(button.dataset.n) === lobby.soloCount);
+    }
+    this.cards.forEach((card, i) => {
+      this.renderCard(card, lobby.slots[i], i);
+    });
+
+    const { arena, rules, activeCount } = lobby;
+    for (const button of arenaButtons()) {
+      button.classList.toggle('active', button.dataset.arena === arena);
+      button.disabled = !lan.isInCharge;
+    }
+    showOption('opt-self', rules.ownTrail, lan.isInCharge);
+    showOption(
+      'opt-fuel',
+      rules.fuel === 'RECHARGE' ? 'SLOW RECHARGE' : 'FINITE TANK',
+      lan.isInCharge,
+    );
+    showOption('opt-trail', rules.trails, lan.isInCharge);
+    setText(byId('tab-fighters-badge'), `${activeCount}P`);
+    setText(byId('tab-arena-badge'), arena);
+    setText(byId('mls-map'), arena);
+    const trails = rules.trails === 'INFINITE' ? 'Infinite' : 'Fading';
+    setText(byId('mls-sub'), `${activeCount}P · ${trails}`);
+    this.renderPlayButton(activeCount);
+  };
+
+  private renderPlayButton(activeCount: number): void {
+    const { lobby, lan, playButton } = this;
+    let label = `START ${activeCount}P MATCH`;
+    if (lobby.mode === 'LAN' && lan.guest) label = 'WAITING FOR HOST…';
+    else if (lobby.mode === 'LAN' && !lan.host) label = 'HOST OR JOIN A ROOM';
+    else if (activeCount < 2) label = 'NEED 2+ PLAYERS';
+    setText(playButton, label);
+    playButton.disabled = !lan.isInCharge || activeCount < 2;
+  }
+
+  private createCard(index: number, previews: FighterPreviews): Card {
+    const root = fromTemplate('slot-template');
+    const pill = fromTemplate('roster-template');
+    const { css, hex } = PLAYER_COLORS[index];
+    root.style.setProperty('--slot-color', css);
+    pill.style.setProperty('--rp-color', css);
+    byId('slots-grid').append(root);
+    byId('mobile-roster-bar').append(pill);
+    pill.addEventListener('click', () => {
+      this.selectCard(index);
+    });
+
+    const change = (direction: 1 | -1) => () => {
+      if (!this.lan.canEditFighter(index)) return;
+      this.lan.cycleFighter(index, direction);
+      this.actions.click(direction > 0);
+    };
+    find(root, '.previous').addEventListener('click', change(-1));
+    find(root, '.next').addEventListener('click', change(1));
+    const role = find(root, '.role-pill');
+    role.addEventListener('click', () => {
+      if (this.lan.isInCharge) this.lobby.cycleRole(index);
+    });
+    const kick = find(root, '.kick-btn');
+    kick.addEventListener('click', () => this.lan.host?.kick(index));
+    previews.add(
+      find(root, '.char-preview-canvas', HTMLCanvasElement),
+      find(root, '.preview-wrap'),
+      hex,
+    );
+    return {
+      root,
+      pill,
+      role,
+      kick,
+      name: find(root, '.slot-name'),
+      fighter: find(root, '.char-name'),
+      stats: [...root.querySelectorAll<HTMLElement>('.stat-fill')],
+      hint: find(root, '.slot-hint'),
+    };
+  }
+
+  private renderCard(card: Card, slot: Slot, index: number): void {
+    const { role, name } = slot;
+    const empty = role === 'OFF' || role === 'OPEN';
+    const label = `P${index + 1}`;
+    const isMe = this.lobby.mode === 'LAN' && index === this.lan.mySlot;
+    card.root.classList.toggle('disabled', empty);
+    card.pill.classList.toggle('is-off', empty);
+    setText(find(card.pill, '.rp-lbl'), role === 'AI' ? `B${index + 1}` : label);
+    setText(card.name, name === label || name === `OPEN ${label}` ? label : `${label} · ${name}`);
+
+    card.role.className = `role-pill ${role.toLowerCase()}`;
+    setText(card.role, roleLabel(slot, isMe, this.lobby.mode));
+    const fighter = FIGHTERS[slot.fighter];
+    setText(card.fighter, fighter.name);
+    for (const bar of card.stats) {
+      const stat = bar.dataset.stat as keyof Fighter['stats'];
+      bar.style.width = `${fighter.stats[stat] * 10}%`;
+    }
+    setText(card.hint, this.hintFor(slot, index));
+    card.kick.hidden = role !== 'REMOTE' || !this.lan.host;
+  }
+
+  private hintFor(slot: Slot, index: number): string {
+    const { mode, slots } = this.lobby;
+    switch (slot.role) {
+      case 'OPEN':
+        return 'Waiting for a player';
+      case 'OFF':
+        return this.lan.isInCharge ? 'Tap OFF to add a bot' : '';
+      case 'AI':
+        return 'Bot';
+      case 'HUMAN':
+      case 'REMOTE':
+        break;
+    }
+    if (mode === 'LOCAL') {
+      const person = slots.slice(0, index).filter((s) => s.role === 'HUMAN').length;
+      return SHARED_KEYS[person].label;
+    }
+    if (index === this.lan.mySlot) {
+      return this.touch.enabled ? 'Swipe to steer · Tap to jump' : SINGLE_PLAYER_KEYS.label;
+    }
+    if (slot.role === 'HUMAN') return '';
+    if (!slot.online) return 'Reconnecting…';
+    return slot.ping > 0 ? `${slot.ping} ms` : 'Connected';
+  }
+
+  private selectCard(index: number): void {
+    this.cards.forEach(({ root, pill }, i) => {
+      root.classList.toggle('mobile-focused', i === index);
+      pill.classList.toggle('selected', i === index);
+    });
+  }
+
+  private bindArena(): void {
+    const { lobby } = this;
+    for (const button of countButtons()) {
+      button.addEventListener('click', () => {
+        lobby.soloCount = Number(button.dataset.n);
+        lobby.setMode('SOLO');
+      });
+    }
+    for (const button of arenaButtons()) {
+      button.addEventListener('click', () => {
+        const { arena } = button.dataset;
+        if (!isArenaKey(arena)) return;
+        lobby.update(() => (lobby.arena = arena));
+      });
+    }
+    const toggle = (id: string, change: (rules: Lobby['rules']) => void) => {
+      onClick(id, () => {
+        lobby.update(({ rules }) => {
+          change(rules);
+        });
+      });
+    };
+    toggle('opt-self', (rules) => {
+      rules.ownTrail = rules.ownTrail === 'FATAL' ? 'SAFE' : 'FATAL';
+    });
+    toggle('opt-fuel', (rules) => {
+      rules.fuel = rules.fuel === 'RECHARGE' ? 'FINITE' : 'RECHARGE';
+    });
+    toggle('opt-trail', (rules) => {
+      rules.trails = rules.trails === 'INFINITE' ? 'FADING' : 'INFINITE';
+    });
+  }
+}
+
+function countButtons(): NodeListOf<HTMLButtonElement> {
+  return document.querySelectorAll('#count-btns button, #mobile-count-btns button');
+}
+
+function arenaButtons(): NodeListOf<HTMLButtonElement> {
+  return document.querySelectorAll('.planet-btn');
+}
+
+function showOption(id: string, value: string, enabled: boolean): void {
+  const button = byId(id, HTMLButtonElement);
+  setText(find(button, 'b'), value);
+  button.disabled = !enabled;
+}
+
+function roleLabel({ role, ready }: Slot, isMe: boolean, mode: PlayMode): string {
+  switch (role) {
+    case 'HUMAN':
+      return mode === 'LAN' ? 'HOST' : 'HUMAN';
+    case 'REMOTE':
+      if (ready) return 'READY ✓';
+      return isMe ? 'YOU' : 'GUEST';
+    case 'AI':
+      return 'AI BOT';
+    case 'OPEN':
+    case 'OFF':
+      return role;
+  }
+}

@@ -1,0 +1,168 @@
+import type { ArenaKey } from '../config/arenas';
+import { FIGHTERS } from '../config/fighters';
+import { MAX_PLAYERS } from '../config/players';
+import { DEFAULT_RULES, type EntrantSetup, type RoundSetup, type Rules } from '../sim/rules';
+
+export type PlayMode = 'SOLO' | 'LOCAL' | 'LAN';
+
+/** OPEN waits for a guest; REMOTE is taken by one. Both only occur in LAN mode. */
+export type SlotRole = 'HUMAN' | 'AI' | 'OFF' | 'OPEN' | 'REMOTE';
+
+export interface Slot {
+  role: SlotRole;
+  /** Index into FIGHTERS. */
+  fighter: number;
+  name: string;
+  ready: boolean;
+  /** False while a guest has lost the connection and may still come back. */
+  online: boolean;
+  /** Round-trip time to the host, in milliseconds. */
+  ping: number;
+  wins: number;
+  kos: number;
+}
+
+/** The part of the lobby that a host shares with guests. */
+export interface LobbySnapshot {
+  arena: ArenaKey;
+  rules: Rules;
+  slots: Slot[];
+}
+
+export const NAME_LENGTH = 10;
+
+/** How many people can share one keyboard. */
+const MAX_LOCAL_HUMANS = 4;
+
+/** Who plays, where, and by which rules. The screen redraws from this whenever it changes. */
+export class Lobby {
+  mode: PlayMode = 'SOLO';
+  arena: ArenaKey = 'MEDIUM';
+  rules: Rules = { ...DEFAULT_RULES };
+  soloCount = 4;
+  slots: Slot[] = Array.from({ length: MAX_PLAYERS }, (_, i) => ({
+    role: 'OFF',
+    fighter: i % FIGHTERS.length,
+    name: `P${i + 1}`,
+    ready: false,
+    online: true,
+    ping: 0,
+    wins: 0,
+    kos: 0,
+  }));
+  private readonly listeners = new Set<() => void>();
+
+  constructor() {
+    this.setMode('SOLO');
+  }
+
+  onChange(listener: () => void): void {
+    this.listeners.add(listener);
+  }
+
+  offChange(listener: () => void): void {
+    this.listeners.delete(listener);
+  }
+
+  /** Applies a change and tells everyone who draws or shares the lobby. */
+  update(change: (lobby: this) => void): void {
+    change(this);
+    for (const listener of this.listeners) listener();
+  }
+
+  get activeCount(): number {
+    return this.slots.filter(isPlaying).length;
+  }
+
+  setMode(mode: PlayMode, hostName = 'HOST'): void {
+    this.update(() => {
+      this.mode = mode;
+      this.slots.forEach((slot, i) => {
+        slot.ready = false;
+        slot.online = true;
+        if (mode === 'LAN') {
+          slot.role = i === 0 ? 'HUMAN' : 'OPEN';
+          slot.name = i === 0 ? hostName : `OPEN P${i + 1}`;
+        } else {
+          const humans = mode === 'SOLO' ? 1 : 2;
+          const players = mode === 'SOLO' ? this.soloCount : 4;
+          if (i < humans) slot.role = 'HUMAN';
+          else slot.role = i < players ? 'AI' : 'OFF';
+          slot.name = i < humans ? `P${i + 1}` : `BOT ${i + 1}`;
+        }
+      });
+    });
+  }
+
+  /** Steps a slot through the roles it can have in the current mode. */
+  cycleRole(index: number): void {
+    const slot = this.slots[index];
+    if (index === 0 || slot.role === 'REMOTE') return;
+    this.update(() => {
+      switch (this.mode) {
+        case 'SOLO':
+          slot.role = slot.role === 'AI' ? 'OFF' : 'AI';
+          break;
+        case 'LOCAL': {
+          const humans = this.slots.filter((s) => s.role === 'HUMAN').length;
+          if (slot.role === 'HUMAN') slot.role = 'AI';
+          else if (slot.role === 'AI') slot.role = 'OFF';
+          else slot.role = humans < MAX_LOCAL_HUMANS ? 'HUMAN' : 'AI';
+          slot.name = slot.role === 'HUMAN' ? `P${index + 1}` : `BOT ${index + 1}`;
+          break;
+        }
+        case 'LAN':
+          if (slot.role === 'OPEN') slot.role = 'AI';
+          else if (slot.role === 'AI') slot.role = 'OFF';
+          else slot.role = 'OPEN';
+          slot.name = { AI: `BOT ${index + 1}`, OFF: 'CLOSED', OPEN: `OPEN P${index + 1}` }[
+            slot.role
+          ];
+          break;
+      }
+    });
+  }
+
+  cycleFighter(index: number, direction: 1 | -1): void {
+    this.update(() => {
+      const slot = this.slots[index];
+      slot.fighter = (slot.fighter + FIGHTERS.length + direction) % FIGHTERS.length;
+    });
+  }
+
+  resetScores(): void {
+    this.update(() => {
+      for (const slot of this.slots) {
+        slot.wins = 0;
+        slot.kos = 0;
+      }
+    });
+  }
+
+  roundSetup(round: number): RoundSetup {
+    const entrants: EntrantSetup[] = [];
+    this.slots.forEach((slot, i) => {
+      if (isPlaying(slot)) entrants.push({ slot: i, name: slot.name, fighter: slot.fighter });
+    });
+    return { round, arena: this.arena, rules: { ...this.rules }, entrants };
+  }
+
+  snapshot(): LobbySnapshot {
+    const { arena, rules, slots } = this;
+    return { arena, rules, slots };
+  }
+
+  restore(snapshot: LobbySnapshot): void {
+    this.update(() => {
+      Object.assign(this, snapshot);
+    });
+  }
+}
+
+export function isPlaying(slot: Slot): boolean {
+  return slot.role === 'HUMAN' || slot.role === 'AI' || slot.role === 'REMOTE';
+}
+
+export function cleanName(raw: string, fallback: string): string {
+  return raw.trim().slice(0, NAME_LENGTH) || fallback;
+}
