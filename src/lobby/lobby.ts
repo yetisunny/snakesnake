@@ -20,6 +20,9 @@ export interface Slot {
   ping: number;
   wins: number;
   kos: number;
+  /** Points in this match, and the part of them from the current round. */
+  points: number;
+  roundPoints: number;
 }
 
 /** The part of the lobby that a host shares with guests. */
@@ -49,6 +52,8 @@ export class Lobby {
     ping: 0,
     wins: 0,
     kos: 0,
+    points: 0,
+    roundPoints: 0,
   }));
   private readonly listeners = new Set<() => void>();
 
@@ -135,6 +140,8 @@ export class Lobby {
       for (const slot of this.slots) {
         slot.wins = 0;
         slot.kos = 0;
+        slot.points = 0;
+        slot.roundPoints = 0;
       }
     });
   }

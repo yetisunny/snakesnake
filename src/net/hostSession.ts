@@ -311,6 +311,8 @@ export class HostSession {
         ping: 0,
         wins: 0,
         kos: 0,
+        points: 0,
+        roundPoints: 0,
         name: `OPEN P${seat.slot + 1}`,
       });
     });

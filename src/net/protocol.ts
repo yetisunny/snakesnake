@@ -20,7 +20,7 @@ import {
 } from './checks';
 
 /** Raise this whenever a message changes, so that old and new pages don't try to play together. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export type RejectReason = 'full' | 'version' | 'kicked' | 'closed' | 'replaced';
 
@@ -87,6 +87,8 @@ const isSlots = isListOf(
     ping: isNumber,
     wins: isNumber,
     kos: isNumber,
+    points: isNumber,
+    roundPoints: isNumber,
   }),
   MAX_PLAYERS,
 );

@@ -6,6 +6,7 @@ import { Keyboard, SHARED_KEYS, SINGLE_PLAYER_KEYS } from './input/keyboard';
 import { TouchControls } from './input/touch';
 import { isRoomCode, Lan } from './lobby/lan';
 import { Lobby, type PlayMode } from './lobby/lobby';
+import { scoreEvent, startRoundScores } from './lobby/scores';
 import { ArenaView } from './render/arenaView';
 import { Effects } from './render/effects';
 import { FighterPreviews } from './render/fighterPreviews';
@@ -154,6 +155,9 @@ export class Game {
 
   private startRound(): void {
     const { host } = this.lan;
+    this.lobby.update(({ slots }) => {
+      startRoundScores(slots);
+    });
     const match = new LocalMatch(this.lobby.roundSetup(this.round), this.controllerFor);
     this.show(match);
     host?.startMatch(match);
@@ -230,14 +234,11 @@ export class Game {
   }
 
   private keepScore(event: MatchEvent): void {
-    const { lobby } = this;
-    if (event.kind === 'crash' && event.by !== null) {
-      const killer = lobby.slots[event.by];
-      lobby.update(() => killer.kos++);
-    } else if (event.kind === 'finish' && event.winner !== null) {
-      const winner = lobby.slots[event.winner];
-      lobby.update(() => winner.wins++);
-    }
+    if (event.kind !== 'crash' && event.kind !== 'finish') return;
+    const alive = this.match?.survivors.map(({ slot }) => slot) ?? [];
+    this.lobby.update(({ slots }) => {
+      scoreEvent(slots, event, alive);
+    });
   }
 
   // --- Cameras ---

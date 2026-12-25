@@ -138,9 +138,13 @@ export class LocalMatch extends Match {
     }
     if (crashes.length === 0) return;
 
-    for (const { victim, by, text } of crashes) {
-      if (!victim.alive) continue;
+    // Everyone who crashes in this tick is out before the first event, so none outlives another.
+    const out = crashes.filter(({ victim }) => {
+      const wasAlive = victim.alive;
       victim.alive = false;
+      return wasAlive;
+    });
+    for (const { victim, by, text } of out) {
       this.onEvent({ kind: 'crash', slot: victim.slot, by, text });
     }
 

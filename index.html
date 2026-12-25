@@ -733,18 +733,21 @@
         <div class="badge" id="round-badge">LAST ONE STANDING</div>
         <div id="round-title">P1 STRIDER WINS!</div>
         <div id="round-msg">Survived the orbital chaos!</div>
-        <table class="podium-table">
+        <h2 id="standings-title">Leaderboard</h2>
+        <table class="podium-table" aria-labelledby="standings-title">
           <thead>
             <tr>
               <th>#</th>
               <th>PLAYER</th>
-              <th>FIGHTER</th>
               <th>WINS</th>
               <th>KOs</th>
+              <th>ROUND</th>
+              <th>POINTS</th>
             </tr>
           </thead>
           <tbody id="podium-body"></tbody>
         </table>
+        <p id="score-rules"></p>
         <div class="round-btns">
           <button id="btn-next" class="play-btn" type="button">
             NEXT ROUND <span class="kbd">R</span>

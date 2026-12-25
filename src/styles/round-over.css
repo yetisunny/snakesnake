@@ -43,7 +43,7 @@
 .podium-table {
   width: 100%;
   border-collapse: collapse;
-  margin-bottom: 20px;
+  margin-bottom: 10px;
   font-size: 0.8rem;
   text-align: left;
 }
@@ -61,6 +61,47 @@
   padding: 9px 8px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   font-weight: 700;
+}
+
+.podium-table :is(th, td):nth-child(n + 3) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.podium-table td:last-child {
+  font-size: 1rem;
+  font-weight: 900;
+}
+.podium-table small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.66rem;
+}
+.podium-table .leader td {
+  background: rgba(255, 255, 255, 0.05);
+}
+.rank-up,
+.rank-down {
+  margin-left: 5px;
+  font-size: 0.62rem;
+}
+.rank-up {
+  color: #4ade80;
+}
+.rank-down {
+  color: #f87171;
+}
+
+#standings-title {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--text-2);
+  margin-bottom: 4px;
+}
+
+#score-rules {
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-bottom: 18px;
 }
 
 .round-btns {
