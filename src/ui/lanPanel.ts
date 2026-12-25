@@ -158,7 +158,7 @@ export class LanPanel {
     const url = inviteUrl(this.lan.state.code);
     if ('share' in navigator && matchMedia('(pointer: coarse)').matches) {
       // Rejects when the person closes the share sheet, which is fine.
-      await navigator.share({ title: 'Orbital Trail', url }).catch(() => undefined);
+      await navigator.share({ title: 'SnakeSnake', url }).catch(() => undefined);
     } else {
       await copy(byId('btn-invite'), url);
     }

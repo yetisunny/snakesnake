@@ -142,7 +142,7 @@ export class Scanner {
 
   private use(text: string): boolean {
     if (!this.onText(text)) {
-      this.show("That's a QR code, but not one from Orbital Trail.");
+      this.show("That's a QR code, but not one from SnakeSnake.");
       return false;
     }
     this.dialog.close();

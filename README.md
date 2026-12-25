@@ -1,4 +1,4 @@
-# Orbital Trail
+# SnakeSnake
 
 A 3D light-cycle arena on tiny planets, for one to six players: against bots, on a shared screen with up to four controllers, or online with phones and PCs.
 
