@@ -1,0 +1,16 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "orbital-trail-relay",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": {
+    // Websites that may ask for a login, separated by spaces. localhost is for `npm run dev`.
+    "ALLOWED_ORIGINS": "https://snakesnake.yetisunny.nl http://localhost:5173",
+    // Everyone together, per day (UTC). Hosting or joining takes one login, reused for an hour.
+    "DAILY_LOGINS": "200",
+  },
+  "durable_objects": { "bindings": [{ "name": "COUNTER", "class_name": "LoginCounter" }] },
+  // The SQLite kind is the one that the free plan includes.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LoginCounter"] }],
+}

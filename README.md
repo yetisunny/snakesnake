@@ -34,6 +34,7 @@ npm run build    # create the website in dist/
 | `src/input`   | Keyboard and touch                                                             |
 | `src/ui`      | The screens around the game. Their HTML is in `index.html`                     |
 | `src/game.ts` | Connects all of the above                                                      |
+| `relay`       | The Cloudflare Worker for networks that block direct connections               |
 
 `sim` never imports from `render`, `ui` or `net`. Keep it that way: it lets the host, the guests and the tests run exactly the same rules.
 
@@ -41,10 +42,34 @@ npm run build    # create the website in dist/
 
 The host's device runs the match. Guests send their input and get back positions 30 times a second. A guest's own rider reacts immediately, because the guest runs the same rules and corrects itself when the host's answer arrives.
 
-- **With a room code**, PeerJS's free public server introduces the devices to each other. The game data then goes directly between them. If a network blocks that, the browser tries PeerJS's relay servers; the data stays encrypted.
+- **With a room code**, PeerJS's free public server introduces the devices to each other. The game data then goes directly between them. If a network blocks that, it goes through a relay, if you have set one up (see below); the data stays encrypted.
 - **Without internet**, two devices on the same Wi-Fi can connect by exchanging codes. The page must already be open on both.
 - To use your own introduction server, build with `VITE_PEER_SERVER=https://your-server/path`.
 - When you change a message in `src/net/protocol.ts`, raise `PROTOCOL_VERSION`.
+
+## The relay
+
+Some networks don't let devices reach each other directly. Players there see "Found no way to connect". Cloudflare's relay (TURN) solves this, and the Worker in `relay/` gives the game short-lived logins for it. Without it, the game still works on networks that allow direct connections.
+
+To set it up, with a free Cloudflare account:
+
+1. In Cloudflare's dashboard, open **Realtime → TURN Server** and create a key. Keep its ID and secret; the secret is shown only once.
+2. Put the Worker online. It asks you to log in, and prints the Worker's address at the end.
+
+   ```sh
+   cd relay
+   npx wrangler deploy
+   npx wrangler secret put TURN_KEY_ID
+   npx wrangler secret put TURN_KEY_API_TOKEN
+   ```
+
+3. On GitHub, open **Settings → Secrets and variables → Actions → Variables** and add `RELAY_URL` with that address. Then run **Check and deploy** again.
+
+To use it with `npm run dev`, put `VITE_RELAY_URL=<address>` in a file named `.env.local`.
+
+- **Costs:** the first 1,000 GB a month are free, then $0.05 per GB (December 2026). A guest in a six-player match uses about 0.14 GB an hour, and only if a direct connection fails.
+- **Limits:** the allowed websites and the number of logins per day are in `relay/wrangler.jsonc`. Run `npx wrangler deploy` after changing them. The daily limit is on logins, not on data.
+- **Switching it off:** delete the TURN key in the dashboard. Logins already given out stop working a little later.
 
 ## Keep it fast on weak PCs
 

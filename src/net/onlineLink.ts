@@ -1,5 +1,6 @@
 import { Peer, type DataConnection, type PeerJSOption } from 'peerjs';
 import { CLOSE_DELAY_MS, JoinError, type Lane, type Link } from './link';
+import { iceServers } from './relay';
 
 /**
  * Connects devices by room code. A small public server introduces the two devices to each other;
@@ -66,8 +67,9 @@ function openFastLane(connection: RTCPeerConnection): RTCDataChannel {
 }
 
 /** Uses PeerJS's public server unless the build sets VITE_PEER_SERVER to the URL of another one. */
-function openPeer(id?: string): Peer {
-  const options: PeerJSOption = {};
+function openPeer(servers: RTCIceServer[], id?: string): Peer {
+  // Replaces PeerJS's own list, whose relay servers no longer exist.
+  const options: PeerJSOption = { config: { iceServers: servers } };
   const server = import.meta.env.VITE_PEER_SERVER as string | undefined;
   if (server) {
     const { hostname, port, pathname, protocol } = new URL(server);
@@ -92,23 +94,28 @@ export interface OnlineHostHandlers {
 
 /** Keeps a room reachable until the returned function is called, retrying after network trouble. */
 export function hostOnline(code: string, handlers: OnlineHostHandlers): () => void {
-  let peer: Peer;
+  let peer: Peer | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  /** `stopped` can change while waiting, which TypeScript can't see. */
+  const isStopped = () => stopped;
 
-  const open = () => {
+  const open = async () => {
     handlers.onStatus('connecting');
-    peer = openPeer(ROOM_PREFIX + code);
-    peer.on('open', () => {
+    const servers = await iceServers();
+    if (isStopped()) return;
+    const opened = openPeer(servers, ROOM_PREFIX + code);
+    peer = opened;
+    opened.on('open', () => {
       handlers.onStatus('live');
     });
-    peer.on('connection', (connection) => {
+    opened.on('connection', (connection) => {
       handlers.onLink(new OnlineLink(connection));
     });
-    peer.on('disconnected', retryLater);
-    peer.on('error', (error) => {
+    opened.on('disconnected', retryLater);
+    opened.on('error', (error) => {
       if (error.type === 'unavailable-id') handlers.onCodeTaken();
-      else if (peer.destroyed || peer.disconnected) retryLater();
+      else if (opened.destroyed || opened.disconnected) retryLater();
     });
   };
 
@@ -118,24 +125,25 @@ export function hostOnline(code: string, handlers: OnlineHostHandlers): () => vo
     clearTimeout(retry);
     retry = setTimeout(() => {
       // Reconnecting keeps the guests who are already in; a destroyed peer has none left.
-      if (peer.destroyed) open();
-      else if (peer.disconnected) peer.reconnect();
+      if (peer?.destroyed) void open();
+      else if (peer?.disconnected) peer.reconnect();
     }, RETRY_MS);
   };
 
-  open();
+  void open();
   return () => {
     stopped = true;
     clearTimeout(retry);
     setTimeout(() => {
-      peer.destroy();
+      peer?.destroy();
     }, CLOSE_DELAY_MS);
   };
 }
 
-export function joinOnline(code: string): Promise<Link> {
+export async function joinOnline(code: string): Promise<Link> {
+  const servers = await iceServers();
   return new Promise((resolve, reject) => {
-    const peer = openPeer();
+    const peer = openPeer(servers);
     const fail = (error: JoinError) => {
       clearTimeout(timeout);
       peer.destroy();
