@@ -1,6 +1,6 @@
 # Orbital Trail
 
-A 3D light-cycle arena on tiny planets, for one to six players: against bots, on a shared keyboard, or online with phones and PCs.
+A 3D light-cycle arena on tiny planets, for one to six players: against bots, on a shared screen with up to four controllers, or online with phones and PCs.
 
 ## Put it on GitHub Pages
 
@@ -31,7 +31,7 @@ npm run build    # create the website in dist/
 | `src/net`     | Connections, messages, and hiding network delay                                                            |
 | `src/lobby`   | Who plays, and hosting or joining rooms                                                                    |
 | `src/render`  | Everything 3D                                                                                              |
-| `src/input`   | Keyboard and touch                                                                                         |
+| `src/input`   | Keyboard, touch and controllers                                                                            |
 | `src/ui`      | The screens around the game. Their HTML is in `index.html`                                                 |
 | `src/game.ts` | Connects all of the above                                                                                  |
 | `src/assets`  | The fonts, Lilita One and Nunito, with their open licences                                                 |
@@ -49,6 +49,7 @@ The host's device runs the match. Guests send their input and get back positions
 - **Without internet**, two devices on the same Wi-Fi can connect by exchanging codes. The page must already be open on both.
 - To use your own introduction server, build with `VITE_PEER_SERVER=https://your-server/path`.
 - Power-ups are decided by the host. Guests get them as events, and their effect on a rider as part of its state.
+- Whoever is out can change the ground every ten seconds: `src/config/hazards.ts` has the numbers, `src/sim/hazards.ts` the rules, and `src/traps.ts` the aiming.
 - When you change a message in `src/net/protocol.ts`, raise `PROTOCOL_VERSION`.
 
 ## The relay

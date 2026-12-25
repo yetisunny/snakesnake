@@ -1,8 +1,10 @@
 import { isArenaKey } from '../config/arenas';
 import { FIGHTERS } from '../config/fighters';
+import { HAZARD_KINDS, MAX_HAZARDS, type HazardKind } from '../config/hazards';
 import { MAX_PLAYERS } from '../config/players';
 import { MAX_ITEMS } from '../config/powerUps';
 import type { LobbySnapshot, Slot } from '../lobby/lobby';
+import type { HazardSetup } from '../sim/hazards';
 import type { ItemSetup, MatchEvent } from '../sim/match';
 import type { RiderInput, RiderState } from '../sim/rider';
 import { TARGETS, type EntrantSetup, type RoundSetup, type Rules } from '../sim/rules';
@@ -21,12 +23,17 @@ import {
 } from './checks';
 
 /** Raise this whenever a message changes, so that old and new pages don't try to play together. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export type RejectReason = 'full' | 'version' | 'kicked' | 'closed' | 'replaced';
 
-/** Events a host passes on. Countdown and end screen run on each device by themselves. */
-export type SharedEvent = Exclude<MatchEvent, { kind: 'count' | 'go' | 'over' }>;
+/** Events a host passes on. Each device runs the countdown and such by itself. */
+export type SharedEvent = Exclude<MatchEvent, { kind: (typeof OWN_EVENTS)[number] }>;
+const OWN_EVENTS = ['count', 'go', 'erupt', 'over'] as const;
+
+export function isShared(event: MatchEvent): event is SharedEvent {
+  return !OWN_EVENTS.some((kind) => kind === event.kind);
+}
 
 export interface Snapshot {
   round: number;
@@ -43,6 +50,7 @@ export interface Resume {
   clock: number;
   alive: number[];
   items: ItemSetup[];
+  hazards: HazardSetup[];
 }
 
 type Heartbeat = { t: 'ping'; at: number } | { t: 'pong'; at: number };
@@ -52,6 +60,8 @@ export type GuestMessage =
   | { t: 'profile'; name: string; fighter: number; ready: boolean }
   /** `inputs` holds the newest inputs, packed; `seq` numbers the last of them. */
   | { t: 'input'; round: number; seq: number; inputs: number[] }
+  /** Sent by someone who is out. `up` points from the planet's centre to the chosen spot. */
+  | { t: 'hazard'; round: number; kind: HazardKind; planet: number; up: HazardSetup['up'] }
   | { t: 'bye' }
   | Heartbeat;
 
@@ -83,10 +93,28 @@ const isRules = isObject<Rules>({
 
 const isPowerUp = isOneOf('BOOST');
 
+const isTriple = (v: unknown): v is [number, number, number] =>
+  isListOf(isNumber, 3)(v) && v.length === 3;
+
+const isHazardKind = isOneOf(...HAZARD_KINDS);
+/** More planets than any arena has. */
+const isPlanet = isIndex(16);
+
+const isHazard = isObject<HazardSetup>({
+  id: isNumber,
+  kind: isHazardKind,
+  slot: isSlot,
+  planet: isPlanet,
+  up: isTriple,
+  along: isTriple,
+  from: isNumber,
+  until: isNumber,
+});
+
 const isItem = isObject<ItemSetup>({
   id: isNumber,
   power: isPowerUp,
-  pos: (v): v is ItemSetup['pos'] => isListOf(isNumber, 3)(v) && v.length === 3,
+  pos: isTriple,
   until: isNumber,
 });
 
@@ -139,6 +167,7 @@ const isSharedEvent = isTagged<'kind', SharedEvent>('kind', {
   callout: { slot: isSlot, text: isString, under: isBoolean },
   spawn: { item: isItem },
   pickup: { slot: isSlot, id: isNumber, power: isPowerUp },
+  hazard: { hazard: isHazard },
   crash: { slot: isSlot, by: isNullOr(isSlot), text: isString },
   finish: { winner: isNullOr(isSlot), text: isString },
 });
@@ -147,6 +176,7 @@ const isGuestMessage = isTagged<'t', GuestMessage>('t', {
   hello: { version: isNumber, token: isString, name: isString, fighter: isFighter },
   profile: { name: isString, fighter: isFighter, ready: isBoolean },
   input: { round: isNumber, seq: isNumber, inputs: isListOf(isNumber, 64) },
+  hazard: { round: isNumber, kind: isHazardKind, planet: isPlanet, up: isTriple },
   bye: {},
   ping: { at: isNumber },
   pong: { at: isNumber },
@@ -163,6 +193,7 @@ const isHostMessage = isTagged<'t', HostMessage>('t', {
         clock: isNumber,
         alive: isListOf(isSlot, MAX_PLAYERS),
         items: isListOf(isItem, MAX_ITEMS),
+        hazards: isListOf(isHazard, MAX_HAZARDS),
       }),
     ),
   },

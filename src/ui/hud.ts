@@ -1,4 +1,5 @@
 import { PLAYER_COLORS } from '../config/players';
+import { HAZARDS } from '../config/hazards';
 import { BOOST_SECONDS, POWER_UPS } from '../config/powerUps';
 import type { Slot } from '../lobby/lobby';
 import type { Entrant, Match, MatchEvent } from '../sim/match';
@@ -20,7 +21,7 @@ const COUNT_COLORS: Readonly<Record<string, string>> = {
 /** For the explanation of a power-up, which takes longer to read. */
 const HINT_MS = 2_000;
 
-export type HintView = 'chase' | 'split' | 'orbit';
+export type HintView = 'pad' | 'chase' | 'split' | 'orbit';
 
 interface Pill {
   root: HTMLElement;
@@ -112,6 +113,12 @@ export class Hud {
       case 'crash':
         this.addNews(event.text);
         break;
+      case 'hazard': {
+        const { slot, kind } = event.hazard;
+        this.addNews(`${slots[slot].name} ${HAZARDS[kind].deed}!`);
+        break;
+      }
+      case 'erupt':
       case 'jump':
       case 'land':
       case 'capture':

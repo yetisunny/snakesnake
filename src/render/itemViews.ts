@@ -26,7 +26,8 @@ const SHAPES: Readonly<Record<PowerUp, BufferGeometry>> = {
 };
 const CAGE = new IcosahedronGeometry(1.05);
 const BEAM_HEIGHT = 9;
-const BEAM = new CylinderGeometry(0.07, 0.4, BEAM_HEIGHT, 8, 1, true).translate(
+/** A pillar of light that is visible from beyond the horizon. */
+export const BEAM = new CylinderGeometry(0.07, 0.4, BEAM_HEIGHT, 8, 1, true).translate(
   0,
   BEAM_HEIGHT / 2,
   0,
@@ -77,6 +78,7 @@ function signFor(power: PowerUp): SpriteMaterial {
 const Y_AXIS = new Vector3(0, 1, 0);
 /** Items flash during their last seconds. */
 const WARNING_SECONDS = 4;
+const APPEAR_SECONDS = 0.7;
 
 const up = new Vector3();
 const turn = new Quaternion();
@@ -88,6 +90,8 @@ interface View {
   beam: Mesh<BufferGeometry, MeshBasicMaterial>;
   sign: Sprite;
   id: number;
+  /** Seconds since it appeared. */
+  age: number;
 }
 
 /** The power-ups on the ground. A fixed number of views, shown when there is something to show. */
@@ -123,7 +127,7 @@ export class ItemViews {
       root.add(gem, cage, beam, sign);
       root.visible = false;
       this.object.add(root);
-      return { root, gem, cage, beam, sign, id: 0 };
+      return { root, gem, cage, beam, sign, id: 0, age: 0 };
     });
     this.setQuality(quality);
   }
@@ -141,6 +145,7 @@ export class ItemViews {
       if (!item) return;
       if (view.id !== item.id) {
         view.id = item.id;
+        view.age = 0;
         view.root.position.fromArray(item.pos);
         const { center } = nearestPlanet(this.match.arena, view.root.position);
         safeNormalize(up.subVectors(view.root.position, center));
@@ -151,10 +156,23 @@ export class ItemViews {
           material.color.set(POWER_UPS[item.power].color);
         }
       }
+      // The light comes down first, and then the item pops out of the ground.
+      view.age += dt;
+      const progress = Math.min(1, view.age / APPEAR_SECONDS);
+      view.beam.scale.set(
+        1 + (1 - progress) * 4,
+        Math.min(1, progress * 2.5),
+        1 + (1 - progress) * 4,
+      );
+      const size = overshoot(Math.max(0, progress * 1.5 - 0.5));
+      for (const part of [view.gem, view.cage]) part.scale.setScalar(size);
+      view.sign.scale.set(3.2 * size, (3.2 * size * SIGN_HEIGHT) / SIGN_WIDTH, 1);
       const left = item.until - this.match.clock;
       view.gem.visible = left > WARNING_SECONDS || Math.floor(this.time * 6) % 2 === 0;
       view.gem.quaternion.setFromAxisAngle(Y_AXIS, this.time * 2.2);
-      view.gem.position.y = Math.sin(this.time * 3 + i) * 0.14;
+      const spin = (1 - progress) * 9;
+      view.gem.rotateY(spin);
+      view.gem.position.y = Math.sin(this.time * 3 + i) * 0.14 - (1 - size) * 1.2;
       view.cage.quaternion.copy(turn.setFromAxisAngle(Y_AXIS, -this.time * 0.9));
     });
   }
@@ -164,4 +182,10 @@ export class ItemViews {
       for (const { material } of [gem, cage, beam]) material.dispose();
     }
   }
+}
+
+/** From 0 to 1, going a little too far on the way. */
+function overshoot(progress: number): number {
+  const rest = progress - 1;
+  return 1 + 2.7 * rest ** 3 + 1.7 * rest ** 2;
 }

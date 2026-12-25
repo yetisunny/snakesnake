@@ -1,7 +1,7 @@
 import { Sound } from './audio/sound';
 import { ARENAS } from './config/arenas';
-import { PLAYER_COLORS } from './config/players';
 import { MAX_FRAME } from './config/tuning';
+import { Gamepads, type Pad } from './input/gamepads';
 import { readHuman } from './input/human';
 import { Keyboard, SHARED_KEYS, SINGLE_PLAYER_KEYS } from './input/keyboard';
 import { TouchControls } from './input/touch';
@@ -19,6 +19,8 @@ import { Stage, type Viewport } from './render/stage';
 import { BotController } from './sim/bot';
 import { LocalMatch, type Controller } from './sim/localMatch';
 import type { Match, MatchEvent } from './sim/match';
+import { Traps, type TrapGame } from './traps';
+import { ActionCams, CAM_COLUMNS, CAM_SIZE } from './ui/actionCams';
 import { DeathScreen } from './ui/deathScreen';
 import { byId, onClick, setText } from './ui/dom';
 import { Hud } from './ui/hud';
@@ -26,10 +28,14 @@ import { LanPanel } from './ui/lanPanel';
 import { LobbyView } from './ui/lobbyView';
 import { QrDialog } from './ui/qr';
 import { RoundOver } from './ui/roundOver';
+import { PadMenu } from './ui/padMenu';
 import { keepScreenOn } from './ui/wakeLock';
 
 const CHASE_FOV = 62;
 const ORBIT_FOV = 45;
+/** How long the results are shown before a controller can skip them. */
+const RESULTS_LOCK_MS = 1_200;
+const CAM_FPS = { LOW: 24, HIGH: 30 } as const;
 const FULL_SCREEN: Viewport['area'] = [0, 0, 1, 1];
 const SPLIT_SCREENS: Record<number, readonly Viewport['area'][]> = {
   2: [
@@ -57,6 +63,11 @@ export class Game {
   private readonly effects = new Effects();
   private readonly previews = new FighterPreviews();
   private readonly hud = new Hud();
+  private readonly pads = new Gamepads();
+  private readonly traps: Traps;
+  private readonly actionCams = new ActionCams((slot) => {
+    this.watch(slot);
+  });
   private readonly roundOver = new RoundOver();
   private readonly deathScreen = new DeathScreen(() => {
     if (this.match?.phase === 'OVER') this.showResults();
@@ -76,12 +87,13 @@ export class Game {
       this.paused = paused;
       this.hud.showNotice(paused && this.match ? 'The host paused the match' : null);
     },
-    readInput: () => readHuman(this.keyboard, SINGLE_PLAYER_KEYS, this.touch),
+    readInput: () => readHuman(this.keyboard, SINGLE_PLAYER_KEYS, this.touch, this.pads.latest),
   });
   private readonly lobbyView = new LobbyView(
     this.lobby,
     this.lan,
     this.touch,
+    this.pads,
     {
       setMode: (mode) => {
         this.setMode(mode);
@@ -95,6 +107,18 @@ export class Game {
     },
     this.previews,
   );
+  private readonly padMenu = new PadMenu(this.pads, this.lobby, this.lan, {
+    playTogether: (people) => {
+      this.lobby.localCount = people;
+      this.lobby.setMode('LOCAL');
+    },
+    start: () => {
+      this.startMatch();
+    },
+    select: (slot) => {
+      this.lobbyView.selectCard(slot);
+    },
+  });
 
   private arenaView: ArenaView | null = null;
   private shownArena = '';
@@ -105,11 +129,18 @@ export class Game {
   private wholeArena = false;
   private spectated: number | null = null;
   private resultText = '';
+  private resultsAt = 0;
   private lastFrame = performance.now();
   private readonly fps = { frames: 0, since: performance.now() };
 
   constructor() {
     this.stage.scene.add(this.effects.object);
+    this.traps = new Traps(this.screen, this.trapGame());
+    this.pads.onChange = this.lobbyView.render;
+    this.pads.onLost = (seat) => {
+      const playing = this.lobby.mode === 'LOCAL' && seat < this.mySlots.length;
+      if (playing && !this.paused) this.togglePause(`Controller ${seat + 1} disconnected`);
+    };
     new LanPanel(this.lan, this.lobby, new QrDialog());
     this.bindButtons();
     this.lobby.onChange(this.showArena);
@@ -139,10 +170,39 @@ export class Game {
     requestAnimationFrame(this.frame);
   }
 
+  private trapGame(): TrapGame {
+    // The traps read these again and again, so they have to stay up to date.
+    const read = {
+      match: () => this.match,
+      outSlots: () => this.outSlots,
+      isSplit: () => this.viewports.length > 1,
+    };
+    return {
+      get match() {
+        return read.match();
+      },
+      get outSlots() {
+        return read.outSlots();
+      },
+      get isSplit() {
+        return read.isSplit();
+      },
+      viewFor: (slot) => this.viewports.at(this.mySlots.indexOf(slot)) ?? this.viewports.at(0),
+      padFor: (slot) => this.padFor(slot),
+      showArena: () => {
+        this.showForTraps();
+      },
+      turnArena: (dx, dy) => {
+        this.orbit.turn(dx, dy);
+      },
+    };
+  }
+
   // --- Rounds ---
 
   private setMode(mode: PlayMode): void {
     if (mode !== 'LAN') this.lan.leave();
+    this.lobby.localCount = Math.max(2, this.pads.count);
     this.lobby.setMode(mode);
   }
 
@@ -192,7 +252,12 @@ export class Game {
     const person = slots.slice(0, slot).filter((s) => s.role === 'HUMAN').length;
     const keys = mode === 'LOCAL' ? SHARED_KEYS[person] : SINGLE_PLAYER_KEYS;
     const touch = person === 0 ? this.touch : null;
-    return { sample: () => readHuman(this.keyboard, keys, touch) };
+    return {
+      sample: () => {
+        const pad = mode === 'LOCAL' ? this.pads.seats[person] : this.pads.latest;
+        return readHuman(this.keyboard, keys, touch, pad);
+      },
+    };
   };
 
   private show(match: Match): void {
@@ -208,6 +273,8 @@ export class Game {
       this.react(event);
     };
     this.hud.startRound(match);
+    this.traps.reset();
+    this.actionCams.startRound(match);
     this.hud.showNotice(null);
     this.roundOver.hide();
     this.lobbyView.setVisible(false);
@@ -247,6 +314,7 @@ export class Game {
       // Whatever was pressed during the countdown doesn't count.
       this.keyboard.clearPresses();
       this.touch.takeJump();
+      this.pads.clearPresses();
     } else if (event.kind === 'finish') {
       this.resultText = event.text;
     } else if (event.kind === 'crash') {
@@ -259,6 +327,7 @@ export class Game {
 
   private showResults(): void {
     if (!this.match) return;
+    this.resultsAt = performance.now();
     this.roundOver.show(this.match, this.lobby.slots, this.resultText, this.lan.isInCharge);
   }
 
@@ -267,7 +336,8 @@ export class Game {
     const index = this.mySlots.indexOf(slot);
     if (index < 0) return;
     const { area } = this.viewports.at(index) ?? { area: FULL_SCREEN };
-    this.deathScreen.play(area, PLAYER_COLORS[slot].css, cause);
+    this.deathScreen.play(slot, area, cause);
+    this.padFor(slot)?.rumble(0.8, 350);
   }
 
   private keepScore(event: MatchEvent): void {
@@ -312,7 +382,8 @@ export class Game {
     byId('split-h').style.opacity = splitView && mySlots.length > 2 ? '1' : '0';
     const chaseLabel = split ? `Split ${mySlots.length}P` : 'Chase';
     setText(byId('cam-label'), this.wholeArena ? 'System' : chaseLabel);
-    const hint = this.wholeArena ? 'orbit' : split ? 'split' : 'chase';
+    const single = this.pads.latest ? 'pad' : 'chase';
+    const hint = this.wholeArena ? 'orbit' : split ? 'split' : single;
     // Someone who is out has nothing to steer.
     const useful = match && (this.wholeArena || split || alone?.alive);
     this.hud.showHint(useful && !this.touch.enabled ? hint : null);
@@ -327,7 +398,12 @@ export class Game {
       return [{ ...(camera ? { camera, fov: CHASE_FOV } : orbit), area: FULL_SCREEN }];
     }
     return SPLIT_SCREENS[mySlots.length > 2 ? 4 : 2].map((area, i) => {
-      const camera = i < mySlots.length ? scene.camera(mySlots[i]) : undefined;
+      const slot = mySlots.at(i);
+      // Whoever is out sees the whole arena, to set traps in.
+      const riding =
+        slot !== undefined &&
+        (this.match?.entrant(slot)?.alive === true || this.deathScreen.covers(slot));
+      const camera = riding ? scene.camera(slot) : undefined;
       return { ...(camera ? { camera, fov: CHASE_FOV } : orbit), area };
     });
   }
@@ -343,6 +419,72 @@ export class Game {
     if (this.spectated === null || survivors.length === 0) return;
     this.spectated = survivors[(survivors.indexOf(this.spectated) + 1) % survivors.length];
     this.updateView();
+  }
+
+  // --- For those who are out ---
+
+  /** The people at this device who may change the ground now. */
+  private get outSlots(): number[] {
+    const { match } = this;
+    if (match?.phase !== 'PLAYING' || this.paused) return [];
+    return this.mySlots.filter(
+      (slot) => match.entrant(slot)?.alive === false && !this.deathScreen.covers(slot),
+    );
+  }
+
+  /** Shows the whole arena to aim at, unless someone else on this screen is still riding. */
+  private showForTraps(): void {
+    const riding = this.mySlots.some((slot) => this.match?.entrant(slot)?.alive);
+    if (!this.wholeArena && !riding) this.toggleWholeArena();
+  }
+
+  /** To one rider, after a click on their action cam. While riding, that can only be yourself. */
+  private watch(slot: number): void {
+    if (this.match?.entrant(this.mySlots[0])?.alive === false) this.spectated = slot;
+    if (this.wholeArena) this.toggleWholeArena();
+    else this.updateView();
+  }
+
+  // --- Controllers ---
+
+  /** With several people, everyone has their own. Otherwise, any controller will do. */
+  private padFor(slot: number): Pad | null {
+    const person = this.mySlots.indexOf(slot);
+    if (person < 0) return null;
+    return this.lobby.mode === 'LOCAL' ? this.pads.seats[person] : this.pads.latest;
+  }
+
+  private currentPhase(): Match['phase'] | undefined {
+    return this.match?.phase;
+  }
+
+  private readPads(): void {
+    this.pads.poll();
+    if (!this.match) {
+      this.padMenu.update();
+      return;
+    }
+    for (const pad of this.pads.seats) {
+      // One of the others may have just left the match.
+      const phase = this.currentPhase();
+      if (!pad || !phase) continue;
+      const over = phase === 'OVER';
+      // Not at once, as people are still jumping when a round ends.
+      const next = over && performance.now() - this.resultsAt > RESULTS_LOCK_MS;
+      if (next && (pad.wasPressed('a') || pad.wasPressed('start'))) this.nextRound();
+      else if (pad.wasPressed('start') && !over) this.togglePause();
+      else if (pad.wasPressed('back') && (over || this.paused)) this.exitMatch();
+      else if (pad.wasPressed('y') && this.mySlots.length === 1) this.toggleWholeArena();
+    }
+  }
+
+  /** Not online, where the others would have to wait. */
+  private togglePause(reason = 'Paused'): void {
+    if (this.lobby.mode === 'LAN' || !this.match || this.match.phase === 'OVER') return;
+    this.paused = !this.paused;
+    this.hud.showNotice(
+      this.paused ? `${reason} · Start or P to go on, Back or Esc to stop` : null,
+    );
   }
 
   // --- Drawing ---
@@ -380,6 +522,7 @@ export class Game {
     if (!this.match && document.querySelector('dialog[open]')) return;
     this.countFrame(now);
     const dt = Math.min(elapsed, MAX_FRAME);
+    this.readPads();
     const { match, scene } = this;
 
     if (match && scene) {
@@ -392,8 +535,23 @@ export class Game {
       const { mySlots } = this;
       const me = match.entrant(mySlots[0]);
       this.hud.update(match, mySlots.length === 1 ? me : undefined);
+      scene.previews = this.traps.update(dt);
+      const { quality } = this.graphics;
+      const following = this.wholeArena || this.deathScreen.active ? null : this.spectated;
+      const cams = {
+        visible:
+          mySlots.length === 1 && match.phase !== 'OVER' && (this.wholeArena || following !== null),
+        hidden: following,
+        fps: CAM_FPS[quality],
+      };
+      this.actionCams.update(match, dt, cams, (slots, sheet) => {
+        const cameras = slots.flatMap((slot) => scene.camera(slot) ?? []);
+        return this.stage.renderTiles(sheet, cameras, CHASE_FOV, CAM_COLUMNS, CAM_SIZE);
+      });
       if (me) this.touch.showFuel(me.state.fuel, me.state.grounded);
     } else {
+      this.traps.update(dt);
+      this.actionCams.hide();
       this.orbit.drift(dt, ARENAS[this.lobby.arena].orbitDistance);
       this.previews.render(
         dt,
@@ -471,12 +629,17 @@ export class Game {
 
   private press(code: string): void {
     if (!this.match) return;
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code)?.[1];
+    if (digit) this.traps.pressNumber(Number(digit));
     switch (code) {
       case 'KeyV':
         this.toggleWholeArena();
         break;
       case 'KeyR':
         this.nextRound();
+        break;
+      case 'KeyP':
+        this.togglePause();
         break;
       case 'Tab':
         this.spectateNext();

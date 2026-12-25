@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ITEM_HEIGHT } from '../src/config/powerUps';
 import { TICK } from '../src/config/tuning';
@@ -259,6 +260,32 @@ describe('LAN match', () => {
     await world.run(6);
     expect(match.items.size).toBeGreaterThan(0);
     expect([...(world.guestMatch?.items.keys() ?? [])]).toEqual([...match.items.keys()]);
+  });
+
+  it('lets a guest who is out change the ground, but not before', async () => {
+    const world = new World(40);
+    world.hostLobby.arena = 'BINARY';
+    world.hostLobby.rules.ownTrail = 'SAFE';
+    // Three riders, so that the round goes on without the guest.
+    world.hostLobby.slots[2].role = 'AI';
+    await world.run(1);
+    const match = world.start();
+    await world.run(3);
+    const place = () => {
+      world.guestMatch?.placeHazard(1, 'ICE', 1, new Vector3(0, 1, 0));
+    };
+    place();
+    await world.run(0.3);
+    expect(match.hazards.size).toBe(0);
+    for (const one of [match, world.guestMatch]) {
+      const guest = one?.entrant(1);
+      if (guest) guest.alive = false;
+    }
+    place();
+    await world.run(0.5);
+    expect(match.hazards.size).toBe(1);
+    expect(world.guestMatch?.hazards).toEqual(match.hazards);
+    expect(world.guestMatch?.canPlaceHazard(1)).toBe(false);
   });
 
   it('lets a guest return to a running round with all trails', async () => {

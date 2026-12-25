@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import type { HazardKind } from '../config/hazards';
 import { TICK, TRAIL_FADE_SECONDS } from '../config/tuning';
 import { altitudeOver, nearestPlanet } from '../sim/arena';
 import { easing, orthonormalize, safeNormalize } from '../sim/math';
@@ -32,6 +33,7 @@ export interface RemoteMatchOptions {
   mySlot: number;
   readInput: () => RiderInput;
   sendInputs: (seq: number, inputs: RiderInput[]) => void;
+  sendHazard: (kind: HazardKind, planet: number, up: [number, number, number]) => void;
   /** Set when joining a round that is already running. */
   resume?: Resume | null;
   /** Seconds. Replaceable for tests. */
@@ -69,10 +71,20 @@ export class RemoteMatch extends Match {
       this.phase = 'PLAYING';
       this.clock = resume.clock;
       for (const item of resume.items) this.items.set(item.id, item);
+      for (const hazard of resume.hazards) super.applyEvent({ kind: 'hazard', hazard });
       for (const entrant of this.entrants) entrant.alive = resume.alive.includes(entrant.slot);
     } else {
       this.startTrails();
     }
+  }
+
+  /** The host decides, and answers with an event if it agrees. */
+  override placeHazard(slot: number, kind: HazardKind, planet: number, up: Vector3): void {
+    if (this.canPlaceHazard(slot)) this.options.sendHazard(kind, planet, up.toArray());
+  }
+
+  protected override onErupt(): void {
+    // The host moves the riders that a hazard hits.
   }
 
   receiveSnapshot(snapshot: Snapshot): void {
@@ -173,8 +185,8 @@ export class RemoteMatch extends Match {
     entrant.trail.append(point, up, update.altitude, update.time);
   }
 
-  private applyEvent(event: SharedEvent): void {
-    this.applyItemEvent(event);
+  protected override applyEvent(event: SharedEvent): void {
+    super.applyEvent(event);
     if (event.kind === 'finish') {
       this.finish(event.winner, event.text);
       return;

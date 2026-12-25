@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import type { Controller, LocalMatch } from './localMatch';
 import { OWN_TRAIL_SKIP } from '../config/tuning';
+import { deathBy, distanceToHazard } from './hazards';
 import { orthonormalize } from './math';
 import type { Entrant } from './match';
 import { NEUTRAL_INPUT, type RiderInput } from './rider';
@@ -131,6 +132,13 @@ function lookAhead(
     orthonormalize(up, forward, right);
 
     probe.copy(planet.center).addScaledVector(up, planet.radius + state.altitude + 0.6);
+    for (const hazard of match.hazards.values()) {
+      if (hazard.planet !== planet.index || !deathBy(hazard, '', '')) continue;
+      const distance = Math.max(0, distanceToHazard(hazard, up, planet.radius)) + 0.4;
+      if (distance < clearance) clearance = distance;
+      // Only jump over something that is there already.
+      if (step < 3 && distance < 1 && hazard.from <= match.clock) lowWall = true;
+    }
     for (const point of obstacles) {
       const distance = probe.distanceTo(point.pos);
       if (distance < clearance) clearance = distance;

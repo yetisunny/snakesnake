@@ -43,6 +43,8 @@ export class Lobby {
   arena: ArenaKey = 'MEDIUM';
   rules: Rules = { ...DEFAULT_RULES };
   soloCount = 4;
+  /** People who share this device in LOCAL mode. */
+  localCount = 2;
   slots: Slot[] = Array.from({ length: MAX_PLAYERS }, (_, i) => ({
     role: 'OFF',
     fighter: i % FIGHTERS.length,
@@ -89,13 +91,34 @@ export class Lobby {
           slot.role = i === 0 ? 'HUMAN' : 'OPEN';
           slot.name = i === 0 ? hostName : `OPEN P${i + 1}`;
         } else {
-          const humans = mode === 'SOLO' ? 1 : 2;
+          const humans = mode === 'SOLO' ? 1 : this.localCount;
           const players = mode === 'SOLO' ? this.soloCount : 4;
           if (i < humans) slot.role = 'HUMAN';
           else slot.role = i < players ? 'AI' : 'OFF';
           slot.name = i < humans ? `P${i + 1}` : `BOT ${i + 1}`;
         }
       });
+    });
+  }
+
+  /** The slots of the people who share this device in LOCAL mode, in order. */
+  get localSlots(): number[] {
+    return this.slots.flatMap(({ role }, i) => (role === 'HUMAN' ? [i] : []));
+  }
+
+  /** One more person at this device takes the first slot that has no person yet. */
+  addLocal(): void {
+    if (this.localSlots.length >= MAX_LOCAL_HUMANS) return;
+    this.update(({ slots }) => {
+      const index = slots.findIndex(({ role }) => role !== 'HUMAN');
+      Object.assign(slots[index], { role: 'HUMAN', name: `P${index + 1}` });
+    });
+  }
+
+  /** A bot takes over from a person at this device. */
+  removeLocal(index: number): void {
+    this.update(({ slots }) => {
+      Object.assign(slots[index], { role: 'AI', name: `BOT ${index + 1}` });
     });
   }
 

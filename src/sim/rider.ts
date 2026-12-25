@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import type { Fighter } from '../config/fighters';
+import { ICE_GRIP, PAD_POWER } from '../config/hazards';
 import { BOOST_SPEED } from '../config/powerUps';
 import {
   CAPTURE_FUEL,
@@ -9,6 +10,7 @@ import {
   MIDAIR_HOLD_DELAY,
 } from '../config/tuning';
 import { altitudeOver, nearestPlanet, type Arena, type Planet, type SpawnPoint } from './arena';
+import { standsOn, type Ground } from './hazards';
 import { orthonormalize, safeNormalize } from './math';
 import type { Rules } from './rules';
 
@@ -78,6 +80,8 @@ export interface RiderWorld {
   arena: Arena;
   fighter: Fighter;
   fuelRule: Rules['fuel'];
+  /** What spectators have done to the ground. */
+  ground?: Ground;
 }
 
 /**
@@ -98,6 +102,14 @@ export function stepRider(
     rider.captureCooldown[i] = Math.max(0, rider.captureCooldown[i] - dt);
   }
 
+  const { radius } = world.arena.planets[rider.planet];
+  if (standsOn('PAD', rider, radius, world.ground)) {
+    // The root keeps light fighters from flying off into space.
+    leaveGround(rider, fighter, PAD_POWER * Math.sqrt(fighter.gravityScale));
+    onEvent?.({ kind: 'jump' });
+  }
+  const grip = standsOn('ICE', rider, radius, world.ground) ? ICE_GRIP : 1;
+
   if (input.jumpPressed) {
     if (rider.grounded) {
       leaveGround(rider, fighter, fighter.jumpPower);
@@ -112,7 +124,7 @@ export function stepRider(
   const thrusting = (input.jetHeld || heldInAir) && rider.fuel > 0;
   if (rider.grounded && thrusting) leaveGround(rider, fighter, 4);
 
-  if (input.steer !== 0) turn(rider, input.steer * fighter.turnSpeed * dt);
+  if (input.steer !== 0) turn(rider, input.steer * grip * fighter.turnSpeed * dt);
   if (rider.grounded) run(rider, dt, world);
   else fly(rider, thrusting, dt, world, onEvent);
 }
@@ -130,6 +142,18 @@ function leaveGround(rider: RiderState, fighter: Fighter, upwardSpeed: number): 
     .copy(rider.forward)
     .multiplyScalar(speedOf(rider, fighter))
     .addScaledVector(rider.up, upwardSpeed);
+}
+
+/** Throws a rider up and in another direction. */
+export function knock(
+  rider: RiderState,
+  fighter: Fighter,
+  direction: Vector3,
+  upwardSpeed: number,
+): void {
+  rider.forward.lerp(direction, 0.7);
+  orthonormalize(rider.up, rider.forward, rider.right);
+  leaveGround(rider, fighter, upwardSpeed);
 }
 
 function turn(rider: RiderState, angle: number): void {

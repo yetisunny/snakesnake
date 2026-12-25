@@ -1,8 +1,11 @@
 import { Group, Vector3 } from 'three';
 import { PLAYER_COLORS } from '../config/players';
-import { POWER_UPS } from '../config/powerUps';
+import { ITEM_HEIGHT, POWER_UPS } from '../config/powerUps';
+import { nearestPlanet } from '../sim/arena';
+import { hazardInfo, type HazardSetup } from '../sim/hazards';
 import type { Entrant, Match, MatchEvent } from '../sim/match';
 import type { Effects } from './effects';
+import { HazardViews, type HazardPreview } from './hazardViews';
 import { ItemViews } from './itemViews';
 import type { Quality } from './quality';
 import { RiderView } from './riderView';
@@ -33,6 +36,7 @@ export class MatchScene {
   shake = 0;
   private readonly actors = new Map<number, Actor>();
   private readonly items: ItemViews;
+  private readonly hazards: HazardViews;
   private fireworks: { color: number; left: number; wait: number } | null = null;
 
   constructor(
@@ -41,7 +45,8 @@ export class MatchScene {
     quality: Quality,
   ) {
     this.items = new ItemViews(match, quality);
-    this.object.add(this.items.object);
+    this.hazards = new HazardViews(match);
+    this.object.add(this.items.object, this.hazards.object);
     for (const entrant of match.entrants) {
       const color = PLAYER_COLORS[entrant.slot].hex;
       const rider = new RiderView(entrant, match.arena, color);
@@ -49,6 +54,11 @@ export class MatchScene {
       this.actors.set(entrant.slot, { entrant, color, rider, trail, nextExhaust: 0 });
       this.object.add(rider.object, trail.object);
     }
+  }
+
+  /** What people who are out are aiming at. Set this every frame. */
+  set previews(previews: readonly HazardPreview[]) {
+    this.hazards.previews = previews;
   }
 
   camera(slot: number) {
@@ -66,6 +76,14 @@ export class MatchScene {
       this.fireworks = { color: hex, left: FIREWORKS, wait: 0 };
       const champion = this.actors.get(event.winner);
       if (champion) champion.rider.cheering = true;
+    }
+    if (event.kind === 'erupt') this.erupt(event.hazard);
+    if (event.kind === 'spawn') {
+      const { color } = POWER_UPS[event.item.power];
+      anchor.fromArray(event.item.pos);
+      down.subVectors(anchor, nearestPlanet(this.match.arena, anchor).center).normalize();
+      this.effects.burst(anchor, down, color, { count: 16, speed: [2, 7], lifetime: 0.5 });
+      this.effects.ring(anchor.addScaledVector(down, -ITEM_HEIGHT), down, color, 2.4);
     }
     if (!('slot' in event)) return;
     const actor = this.actors.get(event.slot);
@@ -106,6 +124,7 @@ export class MatchScene {
   update(dt: number): void {
     this.shake = Math.max(0, this.shake - dt * 1.8);
     this.items.update(dt);
+    this.hazards.update();
     this.celebrate(dt);
     for (const actor of this.actors.values()) {
       const { entrant, rider, trail } = actor;
@@ -129,6 +148,18 @@ export class MatchScene {
     }
   }
 
+  private erupt(hazard: HazardSetup): void {
+    const { center, radius } = this.match.arena.planets[hazard.planet];
+    const { color, radius: size } = hazardInfo(hazard);
+    down.fromArray(hazard.up);
+    exhaust.copy(center).addScaledVector(down, radius);
+    const heavy = hazard.kind === 'METEOR';
+    this.shake = Math.max(this.shake, heavy ? 0.6 : 0.15);
+    const speed = heavy ? ([5, 14] as const) : ([2, 7] as const);
+    this.effects.burst(exhaust, down, color, { count: heavy ? 34 : 14, speed, lifetime: 0.5 });
+    this.effects.ring(exhaust, down, color, size);
+  }
+
   private celebrate(dt: number): void {
     const { fireworks } = this;
     const winner = this.match.survivors.at(0);
@@ -145,6 +176,7 @@ export class MatchScene {
 
   dispose(): void {
     this.items.dispose();
+    this.hazards.dispose();
     for (const { rider, trail } of this.actors.values()) {
       rider.dispose();
       trail.dispose();

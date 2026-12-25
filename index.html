@@ -158,6 +158,14 @@
     <!-- Kill Feed, Callout Toast & Spectator Bar -->
     <div id="kill-feed"></div>
     <div id="callout-toast">UNDERPASS!</div>
+    <!-- For whoever is out: choose something, then tap a planet. Buttons are added by the code. -->
+    <div id="trap-bar" role="group" aria-label="Change the ground" hidden>
+      <div class="trap-buttons" id="trap-buttons"></div>
+      <div class="trap-track"><div id="trap-charge"></div></div>
+      <div id="trap-hint"></div>
+    </div>
+    <!-- What each rider sees, next to the view of the whole arena. Filled by the code. -->
+    <div id="action-cams" hidden></div>
     <div id="spectator-bar">
       <svg
         class="ico ico-sm"
@@ -186,6 +194,10 @@
         <span class="kbd">◀</span>/<span class="kbd">▶</span> · Jump
         <span class="kbd">W</span>/<span class="kbd">▲</span> · Jetpack
         <span class="kbd">Space</span>/<span class="kbd">R-Shift</span></span
+      >
+      <span data-for="pad"
+        >Stick to steer · <span class="kbd">A</span> jump, hold for jetpack ·
+        <span class="kbd">B</span> jetpack · <span class="kbd">Start</span> pause</span
       >
       <span data-for="split"
         >Split screen · Press <span class="kbd">V</span> to see the whole arena</span
@@ -692,7 +704,10 @@
                       <span>Graphics</span><b>LOW-POLY+</b>
                     </button>
                   </div>
-                  <div id="power-legend" class="power-legend"></div>
+                  <div class="legend-row">
+                    <div id="power-legend" class="power-legend"></div>
+                    <div id="pad-hint" class="pad-hint"></div>
+                  </div>
                 </div>
               </div>
             </div>

@@ -38,6 +38,12 @@ export class OrbitCamera {
     this.distance = distance;
   }
 
+  /** As if someone dragged this far. */
+  turn(dx: number, dy: number): void {
+    this.theta -= dx * 0.0075;
+    this.phi = clamp(this.phi - dy * 0.0075, 0.15, Math.PI - 0.15);
+  }
+
   /** The lobby's slow turn around the arena, which also undoes any zoom. */
   drift(dt: number, restDistance: number): void {
     if (this.pointers.size === 0) this.theta += dt * 0.22;
@@ -59,8 +65,7 @@ export class OrbitCamera {
     pointer.x = event.clientX;
     pointer.y = event.clientY;
     if (this.pointers.size === 1) {
-      this.theta -= dx * 0.0075;
-      this.phi = clamp(this.phi - dy * 0.0075, 0.15, Math.PI - 0.15);
+      this.turn(dx, dy);
     } else {
       this.zoomBy((before - this.spread()) * 0.32);
     }

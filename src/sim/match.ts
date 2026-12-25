@@ -1,5 +1,12 @@
 import { Vector3 } from 'three';
 import { FIGHTERS, type Fighter } from '../config/fighters';
+import {
+  HAZARD_CHARGE_SECONDS,
+  HAZARD_RIDER_GAP,
+  HAZARD_WARNING_SECONDS,
+  MAX_HAZARDS,
+  type HazardKind,
+} from '../config/hazards';
 import type { PowerUp } from '../config/powerUps';
 import {
   COUNT_FROM,
@@ -10,6 +17,8 @@ import {
   TRAIL_HEIGHT,
 } from '../config/tuning';
 import { createArena, spawnPoints, type Arena } from './arena';
+import { distanceToHazard, type HazardSetup, type HazardShape } from './hazards';
+import { safeNormalize } from './math';
 import { RiderState, type RiderWorld } from './rider';
 import type { EntrantSetup, RoundSetup } from './rules';
 import { TrailPath } from './trail';
@@ -35,6 +44,9 @@ export type MatchEvent =
   | { kind: 'callout'; slot: number; text: string; under: boolean }
   | { kind: 'spawn'; item: ItemSetup }
   | { kind: 'pickup'; slot: number; id: number; power: PowerUp }
+  | { kind: 'hazard'; hazard: HazardSetup }
+  /** The warning of a hazard is over. Every device notices this by itself. */
+  | { kind: 'erupt'; hazard: HazardSetup }
   | { kind: 'crash'; slot: number; by: number | null; text: string }
   | { kind: 'finish'; winner: number | null; text: string }
   | { kind: 'over' };
@@ -63,6 +75,8 @@ export class Entrant {
 }
 
 const anchor = new Vector3();
+const spot = new Vector3();
+const along = new Vector3();
 
 /**
  * A round in progress. `LocalMatch` runs the rules; `RemoteMatch` follows a host over the network.
@@ -73,6 +87,10 @@ export abstract class Match {
   readonly entrants: readonly Entrant[];
   /** Power-ups waiting to be picked up, by id. */
   readonly items = new Map<number, ItemSetup>();
+  /** What spectators have done to the ground, by id. */
+  readonly hazards = new Map<number, HazardSetup>();
+  /** Match clock at which each spectator may do something again. */
+  private readonly chargedAt = new Map<number, number>();
   phase: MatchPhase = 'COUNTDOWN';
   /** Seconds since the round started. Stops during a pause. */
   clock = 0;
@@ -110,7 +128,7 @@ export abstract class Match {
         else this.countTo(Math.ceil(this.timer / COUNT_SECONDS));
         break;
       case 'PLAYING':
-        this.clock += dt;
+        this.advanceHazards(dt);
         this.play(dt);
         for (const { id, until } of this.items.values()) {
           if (until <= this.clock) this.items.delete(id);
@@ -153,8 +171,74 @@ export abstract class Match {
     this.onEvent({ kind: 'finish', winner, text });
   }
 
-  /** The part of an item event that host and guests carry out alike. */
-  protected applyItemEvent(event: MatchEvent): void {
+  /** From 0 to 1, which means that this spectator can place a hazard. */
+  charge(slot: number): number {
+    const wait = (this.chargedAt.get(slot) ?? 0) - this.clock;
+    return Math.min(1, 1 - wait / HAZARD_CHARGE_SECONDS);
+  }
+
+  canPlaceHazard(slot: number): boolean {
+    return (
+      this.phase === 'PLAYING' &&
+      this.entrant(slot)?.alive === false &&
+      this.charge(slot) >= 1 &&
+      this.hazards.size < MAX_HAZARDS
+    );
+  }
+
+  /** A crack runs across the path of whoever is nearest; for the rest the direction is no matter. */
+  hazardShape(kind: HazardKind, planet: number, up: Vector3): HazardShape {
+    const { center, radius } = this.arena.planets[planet];
+    spot.copy(center).addScaledVector(up, radius);
+    let best = Infinity;
+    along.set(0, 0, 0);
+    for (const { state } of this.survivors) {
+      const distance = state.pos.distanceTo(spot);
+      if (distance >= best) continue;
+      best = distance;
+      along.crossVectors(state.forward, up);
+      if (along.lengthSq() < 0.01) along.crossVectors(state.right, up);
+    }
+    return { kind, planet, up: up.toArray(), along: safeNormalize(along).toArray() };
+  }
+
+  /** Why a hazard can't be here, for the person who is aiming, or null if it can. */
+  hazardProblem(kind: HazardKind, planet: number, up: Vector3): string | null {
+    const shape = this.hazardShape(kind, planet, up);
+    const { radius } = this.arena.planets[planet];
+    const tooClose = this.survivors.some(
+      ({ state }) =>
+        state.planet === planet && distanceToHazard(shape, state.up, radius) < HAZARD_RIDER_GAP,
+    );
+    return tooClose ? 'Too close to a player' : null;
+  }
+
+  /** Asks for a hazard around the point of a planet's surface in the direction `up`. */
+  abstract placeHazard(slot: number, kind: HazardKind, planet: number, up: Vector3): void;
+
+  /** Runs when the warning of a hazard ends. */
+  protected abstract onErupt(hazard: HazardSetup): void;
+
+  private advanceHazards(dt: number): void {
+    const before = this.clock;
+    this.clock += dt;
+    for (const hazard of this.hazards.values()) {
+      if (hazard.until <= this.clock) this.hazards.delete(hazard.id);
+      if (hazard.from <= before || hazard.from > this.clock) continue;
+      this.onErupt(hazard);
+      this.onEvent({ kind: 'erupt', hazard });
+    }
+  }
+
+  /** The part of an event that host and guests carry out alike. */
+  protected applyEvent(event: MatchEvent): void {
+    if (event.kind === 'hazard') {
+      const { hazard } = event;
+      if (!this.arena.planets.at(hazard.planet)) return;
+      this.hazards.set(hazard.id, hazard);
+      const placed = hazard.from - HAZARD_WARNING_SECONDS;
+      this.chargedAt.set(hazard.slot, placed + HAZARD_CHARGE_SECONDS);
+    }
     if (event.kind === 'spawn') this.items.set(event.item.id, event.item);
     if (event.kind === 'pickup') this.items.delete(event.id);
   }
@@ -167,7 +251,12 @@ export abstract class Match {
   }
 
   protected worldFor(entrant: Entrant): RiderWorld {
-    return { arena: this.arena, fighter: entrant.fighter, fuelRule: this.setup.rules.fuel };
+    return {
+      arena: this.arena,
+      fighter: entrant.fighter,
+      fuelRule: this.setup.rules.fuel,
+      ground: this,
+    };
   }
 
   private countTo(n: number): void {

@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { MAX_PLAYERS } from '../config/players';
 import { cleanName, type Lobby } from '../lobby/lobby';
 import { BotController } from '../sim/bot';
@@ -8,6 +9,7 @@ import type { Lane, Link } from './link';
 import {
   decodeGuestMessage,
   encode,
+  isShared,
   packRider,
   packTrailPoint,
   PROTOCOL_VERSION,
@@ -97,9 +99,7 @@ export class HostSession {
   }
 
   relay(event: MatchEvent): void {
-    if (!this.match || event.kind === 'count' || event.kind === 'go' || event.kind === 'over') {
-      return;
-    }
+    if (!this.match || !isShared(event)) return;
     const { clock, setup } = this.match;
     this.broadcast({ t: 'event', round: setup.round, time: clock, event });
   }
@@ -223,8 +223,9 @@ export class HostSession {
     } else if (match?.phase === 'PLAYING') {
       const { setup, clock, entrants, survivors } = match;
       const items = [...match.items.values()];
+      const hazards = [...match.hazards.values()];
       const alive = survivors.map(({ slot }) => slot);
-      this.send(seat, { t: 'start', setup, resume: { clock, alive, items } });
+      this.send(seat, { t: 'start', setup, resume: { clock, alive, items, hazards } });
       // Points still waiting in `trailPoints` go to everyone later, so leave them out here.
       const waiting = countBySlot(this.trailPoints);
       const history = entrants.flatMap(({ slot, trail }) =>
@@ -247,6 +248,13 @@ export class HostSession {
           seat.inputs.push(message.seq, unpackInputs(message.inputs));
         }
         break;
+      case 'hazard': {
+        const up = new Vector3(...message.up);
+        if (message.round !== this.match?.setup.round || up.length() < 0.1) break;
+        // The match checks whether this guest may do that now.
+        this.match.placeHazard(seat.slot, message.kind, message.planet, up.normalize());
+        break;
+      }
       case 'profile':
         this.lobby.update(({ slots }) => {
           const slot = slots[seat.slot];

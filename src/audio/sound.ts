@@ -76,6 +76,15 @@ export class Sound {
           { frequency: 780, seconds: 0.16, type: 'triangle', delay: 0.07, to: 1240 },
         );
         break;
+      case 'hazard':
+        this.play({ frequency: 300, seconds: 0.5, type: 'triangle', volume: 0.1, to: 620 });
+        break;
+      case 'erupt':
+        this.play(
+          { frequency: 120, seconds: 0.4, type: 'sawtooth', volume: 0.13, to: 40 },
+          { frequency: 240, seconds: 0.14, type: 'square', volume: 0.05, to: 70 },
+        );
+        break;
       case 'over':
         this.play(
           { frequency: 523, seconds: 0.14, type: 'triangle', volume: 0.12, delay: 0.04 },

@@ -1,0 +1,216 @@
+/* What someone who is out can do to the ground. */
+#trap-bar {
+  position: fixed;
+  left: 50%;
+  bottom: max(56px, calc(var(--sab) + 20px));
+  translate: -50% 0;
+  z-index: 14;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: 8px;
+  border: 2px solid var(--border-strong);
+  border-radius: 18px;
+  background: var(--surface-strong);
+  box-shadow: var(--shadow-panel);
+}
+/* Makes room for the bar that says who is being watched. */
+body:has(#spectator-bar.show) #trap-bar {
+  bottom: calc(max(48px, var(--sab) + 20px) + 58px);
+}
+.trap-buttons {
+  display: flex;
+  gap: 6px;
+}
+.trap-btn {
+  position: relative;
+  flex: 1 0 78px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 4px 5px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--trap);
+  font-family: var(--display);
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  opacity: 0.55;
+  cursor: pointer;
+}
+.trap-btn svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.trap-btn .kbd {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.trap-btn.active {
+  border-color: var(--trap);
+}
+.ready .trap-btn {
+  opacity: 1;
+}
+.trap-track {
+  height: 7px;
+  margin: 8px 2px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+#trap-charge {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--fun);
+  transform-origin: 0 50%;
+}
+#trap-hint {
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+@media (max-width: 767px) {
+  body:has(#spectator-bar.show) #trap-bar {
+    bottom: calc(max(18px, var(--sab) + 12px) + 100px);
+  }
+  .trap-buttons {
+    gap: 4px;
+  }
+  .trap-btn {
+    flex: 1 1 54px;
+    font-size: 0.62rem;
+  }
+}
+
+/* Crosshair of someone who aims with a controller. */
+.trap-cursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 15;
+  pointer-events: none;
+}
+.trap-cursor i {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  margin: -17px;
+  border: 3px solid var(--color);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(13, 10, 36, 0.6);
+}
+.trap-cursor i::after {
+  content: '';
+  position: absolute;
+  inset: 11px;
+  border-radius: 50%;
+  background: #fff;
+}
+.trap-cursor div {
+  position: absolute;
+  top: 26px;
+  left: 0;
+  translate: -50% 0;
+  padding: 5px 11px;
+  border-radius: 12px;
+  background: var(--surface-strong);
+  text-align: center;
+  white-space: pre;
+  font-size: 0.74rem;
+}
+.trap-cursor b {
+  display: block;
+  font-family: var(--display);
+  font-size: 0.86rem;
+  color: var(--color);
+}
+
+/* Three rows have to fit below the top bar, whatever the shape of the window. */
+body {
+  --cam: clamp(92px, min(22vw, calc((100vh - 130px) / 3 * 1.5)), 300px);
+}
+/* What each rider sees, while the big picture shows the whole arena. */
+#action-cams {
+  position: fixed;
+  inset: 72px max(12px, var(--sar)) auto max(12px, var(--sal));
+  z-index: 13;
+  display: grid;
+  grid-template-columns: repeat(2, var(--cam));
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.action-cam {
+  position: relative;
+  padding: 0;
+  border: 2px solid var(--color);
+  border-radius: 12px;
+  background: var(--bg);
+  overflow: hidden;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.action-cam canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.action-cam span {
+  position: absolute;
+  left: 5px;
+  bottom: 4px;
+  max-width: calc(100% - 10px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: rgba(13, 10, 36, 0.75);
+  color: var(--color);
+  font-family: var(--display);
+  font-size: 0.72rem;
+}
+.action-cam.ko::after {
+  content: 'KO';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  font-family: var(--display);
+  font-size: 1.5rem;
+  color: #fff;
+}
+.action-cam.ko {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+@media (max-width: 767px) {
+  /* Leaves enough of the planet free to tap on. */
+  body {
+    --cam: 116px;
+  }
+  #action-cams {
+    top: calc(max(8px, var(--sat)) + 98px);
+    gap: 6px;
+  }
+}
+
+/* The news would cover the screens on the right. */
+body:has(#action-cams:not([hidden])) #kill-feed {
+  right: calc(var(--cam) + max(12px, var(--sar)) + 12px);
+}
+@media (max-width: 767px) {
+  body:has(#action-cams:not([hidden])) #kill-feed {
+    top: calc(max(8px, var(--sat)) + 362px);
+    right: 12px;
+  }
+}

@@ -224,8 +224,18 @@
   box-shadow: 0 1px 0 #392b8f;
 }
 
-.power-legend {
+.legend-row {
   flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 3px 16px;
+}
+.pad-hint {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.power-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 3px 16px;

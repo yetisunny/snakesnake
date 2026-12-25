@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { HAZARDS, HAZARD_WARNING_SECONDS, METEOR_POWER, type HazardKind } from '../config/hazards';
 import {
   BOOST_SECONDS,
   FIRST_ITEM_SECONDS,
@@ -19,8 +20,9 @@ import {
   TRAIL_FADE_SECONDS,
 } from '../config/tuning';
 import { touchTrail } from './collision';
+import { deadlyHeight, deathBy, distanceToHazard, type HazardSetup } from './hazards';
 import { Match, type Entrant, type MatchEvent } from './match';
-import { NEUTRAL_INPUT, stepRider, type RiderInput } from './rider';
+import { knock, NEUTRAL_INPUT, stepRider, type RiderInput } from './rider';
 import type { RoundSetup } from './rules';
 import type { TrailPoint } from './trail';
 
@@ -48,6 +50,7 @@ interface Runtime {
 const anchor = new Vector3();
 const spot = new Vector3();
 const chest = new Vector3();
+const away = new Vector3();
 /** Places to try for a new item before giving up until the next time. */
 const SPOT_ATTEMPTS = 12;
 
@@ -60,6 +63,7 @@ export class LocalMatch extends Match {
   private grace = GRACE_SECONDS;
   private nextItem = FIRST_ITEM_SECONDS;
   private lastItemId = 0;
+  private lastHazardId = 0;
 
   constructor(setup: RoundSetup, controllerFor: (slot: number) => Controller) {
     super(setup);
@@ -149,7 +153,7 @@ export class LocalMatch extends Match {
     if (this.nextItem > 0) return;
     this.nextItem = ITEM_INTERVAL_SECONDS;
     if (this.items.size < MAX_ITEMS && this.findSpot()) {
-      this.announceItem({
+      this.announce({
         kind: 'spawn',
         item: {
           id: ++this.lastItemId,
@@ -166,13 +170,59 @@ export class LocalMatch extends Match {
     for (const { id, power, pos } of this.items.values()) {
       if (spot.fromArray(pos).distanceTo(chest) > PICKUP_DISTANCE) continue;
       state.boost = BOOST_SECONDS;
-      this.announceItem({ kind: 'pickup', slot, id, power });
+      this.announce({ kind: 'pickup', slot, id, power });
     }
   }
 
-  private announceItem(event: MatchEvent): void {
-    this.applyItemEvent(event);
+  private announce(event: MatchEvent): void {
+    this.applyEvent(event);
     this.onEvent(event);
+  }
+
+  // --- Hazards ---
+
+  override placeHazard(slot: number, kind: HazardKind, planet: number, up: Vector3): void {
+    if (!this.canPlaceHazard(slot) || !this.arena.planets.at(planet)) return;
+    if (this.hazardProblem(kind, planet, up) !== null) return;
+    const from = this.clock + HAZARD_WARNING_SECONDS;
+    this.announce({
+      kind: 'hazard',
+      hazard: {
+        id: ++this.lastHazardId,
+        slot,
+        ...this.hazardShape(kind, planet, up),
+        from,
+        until: from + HAZARDS[kind].seconds,
+      },
+    });
+  }
+
+  protected override onErupt(hazard: HazardSetup): void {
+    if (hazard.kind !== 'METEOR') return;
+    const { radius } = this.arena.planets[hazard.planet];
+    for (const { state, fighter } of this.survivors) {
+      if (state.planet !== hazard.planet || state.altitude > 4) continue;
+      if (distanceToHazard(hazard, state.up, radius) > 0) continue;
+      knock(
+        state,
+        fighter,
+        away.copy(state.up).sub(spot.fromArray(hazard.up)).normalize(),
+        METEOR_POWER,
+      );
+    }
+  }
+
+  private hazardCrash({ entrant: victim }: Runtime): Crash | null {
+    const { state } = victim;
+    for (const hazard of this.hazards.values()) {
+      if (hazard.planet !== state.planet || hazard.from > this.clock) continue;
+      const owner = this.entrant(hazard.slot)?.name ?? '';
+      const text = deathBy(hazard, victim.name, owner);
+      if (!text || state.altitude > deadlyHeight(hazard)) continue;
+      const { radius } = this.arena.planets[hazard.planet];
+      if (distanceToHazard(hazard, state.up, radius) < 0) return { victim, by: hazard.slot, text };
+    }
+    return null;
   }
 
   /** Puts `spot` on a random free piece of ground. */
@@ -204,7 +254,7 @@ export class LocalMatch extends Match {
     const crashes = [...this.headOnCrashes()];
     for (const rider of this.riders) {
       if (!rider.entrant.alive || crashes.some((c) => c.victim === rider.entrant)) continue;
-      const crash = this.trailCrash(rider);
+      const crash = this.trailCrash(rider) ?? this.hazardCrash(rider);
       if (crash) crashes.push(crash);
     }
     if (crashes.length === 0) return;

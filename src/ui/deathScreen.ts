@@ -1,7 +1,10 @@
+import { PLAYER_COLORS } from '../config/players';
 import type { Viewport } from '../render/stage';
 
 /** Must match --death-time in motion.css. */
 const DEATH_MS = 1_700;
+
+const CROWD = 10;
 
 interface DeathStyle {
   name: string;
@@ -10,18 +13,31 @@ interface DeathStyle {
   pieces: Readonly<Record<string, number>>;
 }
 
-/** motion.css says how each of these moves. */
+/** death.css says how each of these moves. */
 const STYLES: readonly DeathStyle[] = [
   { name: 'splat', words: ['SPLAT!', 'SPLOOSH!'], pieces: { blob: 14 } },
   { name: 'smash', words: ['SMASH!', 'CRUNCH!'], pieces: { crack: 9, shard: 16 } },
   { name: 'signal', words: ['SIGNAL LOST', 'NO RIDER'], pieces: { shutter: 2, beam: 1 } },
   { name: 'space', words: ['BYE BYE!', 'LOST IN SPACE'], pieces: { streak: 18 } },
   { name: 'bonk', words: ['BONK!', 'OOPS!'], pieces: { bang: 1, star: 6 } },
+  { name: 'pixel', words: ['GAME OVER', 'INSERT COIN'], pieces: { pixel: 40 } },
+  { name: 'slime', words: ['SLIMED!', 'EWWW!'], pieces: { drip: 12 } },
+  { name: 'curtain', words: ['THE END', "SHOW'S OVER"], pieces: { curtain: 2 } },
+  { name: 'bubbles', words: ['BLUB BLUB', 'GLUG!'], pieces: { bubble: 18 } },
+  { name: 'fire', words: ['TOASTED!', 'EXTRA CRISPY'], pieces: { flame: 16 } },
+  { name: 'slip', words: ['WHOOPS!', 'SLIPPED!'], pieces: { skid: 5 } },
+  { name: 'glitch', words: ['ERR0R!', 'UNPLUGGED'], pieces: { glitch: 14 } },
+  { name: 'party', words: ['NICE TRY!', 'HOORAY?'], pieces: { popper: 30 } },
+  { name: 'ghost', words: ['BOO!', 'R.I.P.'], pieces: { ghost: 3 } },
+  { name: 'stamp', words: ['DENIED!', 'EXPIRED!'], pieces: { stamp: 1, ink: 11 } },
 ];
 
 /** A short, silly animation over the part of the screen of whoever just crashed. */
 export class DeathScreen {
-  private readonly playing = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
+  private readonly playing = new Map<
+    HTMLElement,
+    { slot: number; timer: ReturnType<typeof setTimeout> }
+  >();
   private upcoming: DeathStyle[] = [];
 
   /** `onEnd` runs when the last animation is over, but not after `clear`. */
@@ -31,12 +47,16 @@ export class DeathScreen {
     return this.playing.size > 0;
   }
 
-  play([x, y, width, height]: Viewport['area'], color: string, cause: string): void {
+  covers(slot: number): boolean {
+    return [...this.playing.values()].some((one) => one.slot === slot);
+  }
+
+  play(slot: number, [x, y, width, height]: Viewport['area'], cause: string): void {
     const style = this.nextStyle();
     const panel = document.createElement('div');
     panel.className = `death death-${style.name}`;
     panel.style.cssText = `left:${x * 100}%;bottom:${y * 100}%;width:${width * 100}%;height:${height * 100}%`;
-    panel.style.setProperty('--color', color);
+    panel.style.setProperty('--color', PLAYER_COLORS[slot].css);
     for (const [kind, count] of Object.entries(style.pieces)) {
       for (let i = 0; i < count; i++) panel.append(createPiece(kind, i, count));
     }
@@ -45,13 +65,11 @@ export class DeathScreen {
     text.textContent = cause;
     panel.append(createWord(style.words[Math.floor(Math.random() * style.words.length)]), text);
     document.body.append(panel);
-    this.playing.set(
-      panel,
-      setTimeout(() => {
-        this.remove(panel);
-        if (!this.active) this.onEnd();
-      }, DEATH_MS),
-    );
+    const timer = setTimeout(() => {
+      this.remove(panel);
+      if (!this.active) this.onEnd();
+    }, DEATH_MS);
+    this.playing.set(panel, { slot, timer });
   }
 
   clear(): void {
@@ -59,7 +77,7 @@ export class DeathScreen {
   }
 
   private remove(panel: HTMLElement): void {
-    clearTimeout(this.playing.get(panel));
+    clearTimeout(this.playing.get(panel)?.timer);
     this.playing.delete(panel);
     panel.remove();
   }
@@ -73,7 +91,8 @@ export class DeathScreen {
 
 function createPiece(kind: string, index: number, count: number): HTMLElement {
   const piece = document.createElement('i');
-  piece.className = `death-piece ${kind}`;
+  // Low quality leaves out half of the crowds, but nothing that a style can't do without.
+  piece.className = `death-piece ${kind}${count > CROWD ? ' crowd' : ''}`;
   const angle = ((index + Math.random() * 0.6) / count) * 360;
   piece.style.setProperty('--index', String(index));
   piece.style.setProperty('--angle', `${angle}deg`);

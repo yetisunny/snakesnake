@@ -33,6 +33,14 @@ ColorManagement.enabled = false;
 /** Three.js divides surface light by pi; multiplying here lets the lights below read as 0 to 1. */
 export const LIGHT_UNIT = Math.PI;
 
+/** Part of a picture, in pixels from the top left. */
+export interface Tile {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface Viewport {
   camera: PerspectiveCamera;
   /** Position and size as fractions of the screen, from the bottom left. */
@@ -99,6 +107,47 @@ export class Stage {
       fitCamera(camera, fov, w / Math.max(1, h));
       this.renderer.render(this.scene, camera);
     }
+  }
+
+  /**
+   * Paints what each camera sees into `target`, side by side, and returns where each picture is.
+   * Everything is copied at once, as each copy is slow without a graphics card.
+   * Call it before `render`, which covers them up.
+   */
+  renderTiles(
+    target: CanvasRenderingContext2D,
+    cameras: readonly PerspectiveCamera[],
+    fov: number,
+    columns: number,
+    size: { width: number; height: number },
+  ): Tile[] {
+    const { renderer } = this;
+    const { domElement } = renderer;
+    const ratio = renderer.getPixelRatio();
+    const rows = Math.ceil(cameras.length / columns);
+    // On a phone with low quality, the whole picture can be smaller than all of them together.
+    const shrink = Math.min(
+      1,
+      domElement.width / (size.width * columns),
+      domElement.height / (size.height * rows),
+    );
+    const width = Math.floor(size.width * shrink);
+    const height = Math.floor(size.height * shrink);
+    renderer.setScissorTest(true);
+    const tiles = cameras.map((camera, i) => {
+      const x = (i % columns) * width;
+      const row = Math.floor(i / columns);
+      const area = [x, (rows - 1 - row) * height, width, height].map((value) => value / ratio);
+      const [left, bottom, across, tall] = area;
+      renderer.setViewport(left, bottom, across, tall);
+      renderer.setScissor(left, bottom, across, tall);
+      fitCamera(camera, fov, width / height);
+      renderer.render(this.scene, camera);
+      return { x, y: row * height, width, height };
+    });
+    const [w, h] = [width * columns, height * rows];
+    target.drawImage(domElement, 0, domElement.height - h, w, h, 0, 0, w, h);
+    return tiles;
   }
 
   private openRenderer(): WebGLRenderer {

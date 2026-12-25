@@ -1,0 +1,565 @@
+/* Death screens. deathScreen.ts lists the styles; like motion.css, these only move and fade things. */
+.death {
+  position: fixed;
+  z-index: 17;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  container-type: size;
+  pointer-events: none;
+  animation: fade-out 0.25s calc(var(--death-time) - 0.25s) forwards;
+}
+.death-word {
+  position: relative;
+  display: flex;
+  color: #fff;
+  font-size: min(7.5rem, calc(112cqw / var(--length)));
+  font-weight: 900;
+  line-height: 1.1;
+  white-space: pre;
+  text-shadow:
+    0 0.05em 0 var(--color),
+    0 0.11em 0 rgba(0, 0, 0, 0.55);
+}
+.death-word span {
+  rotate: var(--tilt);
+  animation: letter-in 0.45s calc(var(--index) * 0.03s) var(--bouncy) backwards;
+}
+@keyframes letter-in {
+  from {
+    opacity: 0;
+    translate: 0 -1.6em;
+    rotate: calc(var(--tilt) * 8);
+    scale: 0.3;
+  }
+}
+.death-cause {
+  position: relative;
+  margin-top: 14px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(13, 10, 36, 0.85);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  animation: rise-in 0.4s 0.35s var(--bouncy) backwards;
+}
+.death-piece {
+  position: absolute;
+  background: var(--color);
+}
+body[data-graphics='LOW'] .crowd:nth-of-type(2n) {
+  display: none;
+}
+
+/* Paint thrown at the screen, which then runs down. */
+.blob {
+  left: calc(var(--x) * 100%);
+  top: calc(var(--y) * 80%);
+  width: calc(var(--size) * 17cqmin);
+  height: calc(var(--size) * 17cqmin);
+  margin: -8cqmin;
+  border-radius: 46% 54% 60% 40% / 55% 45% 55% 45%;
+  animation:
+    blob-in 0.3s calc(var(--index) * 0.025s) var(--bouncy) backwards,
+    blob-drip 1.2s 0.5s ease-in forwards;
+}
+@keyframes blob-in {
+  from {
+    scale: 0;
+  }
+}
+@keyframes blob-drip {
+  to {
+    translate: 0 calc(var(--size) * 26cqh);
+    scale: 0.75 1.7;
+  }
+}
+
+/* The screen cracks and pieces fly off. */
+.crack {
+  left: 50%;
+  top: 50%;
+  width: 75cqmax;
+  height: 3px;
+  background: linear-gradient(90deg, #fff, transparent);
+  transform-origin: 0 50%;
+  transform: rotate(var(--angle));
+  opacity: 0.75;
+}
+.death-smash .crack {
+  animation: crack 0.22s ease-out backwards;
+}
+@keyframes crack {
+  from {
+    transform: rotate(var(--angle)) scaleX(0);
+  }
+}
+.shard {
+  left: 50%;
+  top: 50%;
+  width: calc(var(--size) * 9cqmin);
+  height: calc(var(--size) * 9cqmin);
+  clip-path: polygon(50% 0, 100% 80%, 10% 100%);
+  animation: shard 1.1s cubic-bezier(0.1, 0.7, 0.4, 1) both;
+}
+@keyframes shard {
+  from {
+    transform: rotate(var(--angle)) translateX(0);
+  }
+  to {
+    transform: rotate(var(--angle)) translateX(calc(30cqmax + var(--x) * 35cqmax)) rotate(600deg)
+      scale(0.4);
+  }
+}
+
+/* An old television being switched off, and on again. */
+.shutter {
+  left: 0;
+  width: 100%;
+  height: 50.5%;
+  background: #04060c;
+  animation: shutter 0.95s ease-in-out both;
+}
+.shutter:nth-of-type(1) {
+  top: 0;
+  transform-origin: 50% 0;
+}
+.shutter:nth-of-type(2) {
+  bottom: 0;
+  transform-origin: 50% 100%;
+}
+@keyframes shutter {
+  0%,
+  100% {
+    transform: scaleY(0);
+  }
+  25%,
+  65% {
+    transform: scaleY(1);
+  }
+}
+.beam {
+  left: 0;
+  top: calc(50% - 2px);
+  width: 100%;
+  height: 4px;
+  animation: beam 0.6s ease-in both;
+}
+@keyframes beam {
+  0% {
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+    scale: 1 1;
+  }
+  100% {
+    opacity: 1;
+    scale: 0 1;
+  }
+}
+.death-signal .death-word span {
+  animation-delay: calc(0.4s + var(--index) * 0.03s);
+}
+.death-signal .death-cause {
+  animation-delay: 0.7s;
+}
+
+/* Off into the distance. */
+.streak {
+  left: 50%;
+  top: 50%;
+  width: calc(var(--size) * 14cqmin);
+  height: 4px;
+  border-radius: 4px;
+  animation: streak 0.75s calc(var(--x) * 0.7s) ease-in both;
+}
+@keyframes streak {
+  from {
+    opacity: 0;
+    transform: rotate(var(--angle)) translateX(6cqmin) scaleX(0.1);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(var(--angle)) translateX(75cqmax);
+  }
+}
+.death-space .death-word {
+  animation: drift-off 0.75s 0.9s ease-in forwards;
+}
+@keyframes drift-off {
+  to {
+    scale: 0;
+    rotate: 1.5turn;
+    translate: 18cqw -22cqh;
+  }
+}
+
+/* Straight from a comic. */
+.bang {
+  width: min(90cqw, 125cqh);
+  aspect-ratio: 1.7;
+  clip-path: polygon(
+    50% 0,
+    60% 20%,
+    80% 6%,
+    78% 29%,
+    100% 32%,
+    85% 50%,
+    100% 70%,
+    77% 71%,
+    79% 95%,
+    60% 80%,
+    49% 100%,
+    40% 79%,
+    20% 94%,
+    23% 70%,
+    0 66%,
+    16% 49%,
+    1% 29%,
+    23% 30%,
+    21% 7%,
+    41% 21%
+  );
+  animation: bang 0.45s var(--bouncy) backwards;
+}
+@keyframes bang {
+  from {
+    scale: 0;
+    rotate: -50deg;
+  }
+}
+.star {
+  width: 7cqmin;
+  height: 7cqmin;
+  background: #fde047;
+  clip-path: polygon(
+    50% 0,
+    62% 35%,
+    98% 35%,
+    69% 57%,
+    79% 91%,
+    50% 70%,
+    21% 91%,
+    31% 57%,
+    2% 35%,
+    38% 35%
+  );
+  animation: circle-around var(--death-time) linear both;
+}
+@keyframes circle-around {
+  from {
+    transform: rotate(calc(var(--index) * 60deg)) translateX(38cqmin);
+  }
+  to {
+    transform: rotate(calc(var(--index) * 60deg + 400deg)) translateX(38cqmin);
+  }
+}
+
+/* An old game console. */
+.pixel {
+  left: calc((var(--index) - round(down, var(--index), 8)) * 12.5%);
+  top: calc(round(down, var(--index) / 8, 1) * 20%);
+  width: 12.6%;
+  height: 20.2%;
+  background: color-mix(in srgb, var(--color) calc(var(--y) * 60%), #0b0726);
+  animation: pixel 1.15s calc(var(--x) * 0.25s) steps(3) both;
+}
+@keyframes pixel {
+  0%,
+  100% {
+    scale: 0;
+  }
+  25%,
+  60% {
+    scale: 1;
+  }
+}
+
+/* Slime runs down from the top. */
+.drip {
+  left: calc(var(--index) * 8.4% - 1%);
+  top: -4%;
+  width: 11%;
+  height: calc(30% + var(--y) * 60%);
+  border-radius: 0 0 99px 99px;
+  background: linear-gradient(color-mix(in srgb, var(--color) 60%, #1c3a00), var(--color));
+  transform-origin: 50% 0;
+  animation: drip 1.1s calc(var(--x) * 0.2s) cubic-bezier(0.5, 0, 0.3, 1) both;
+}
+@keyframes drip {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+/* A theatre. */
+.curtain {
+  top: -2%;
+  width: 52%;
+  height: 104%;
+  background: repeating-linear-gradient(90deg, #8d1230 0 5%, #c81e46 9%, #8d1230 13%);
+  animation: curtain 1.5s ease-in-out both;
+}
+.curtain:nth-of-type(1) {
+  left: 0;
+  transform-origin: 0 50%;
+}
+.curtain:nth-of-type(2) {
+  right: 0;
+  transform-origin: 100% 50%;
+}
+@keyframes curtain {
+  0%,
+  100% {
+    transform: scaleX(0.05);
+  }
+  30%,
+  62% {
+    transform: scaleX(1);
+  }
+}
+
+/* Under water. */
+.bubble {
+  left: calc(var(--x) * 100%);
+  bottom: -20cqmin;
+  width: calc(var(--size) * 11cqmin);
+  height: calc(var(--size) * 11cqmin);
+  border: 3px solid rgba(255, 255, 255, 0.8);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color) 30%, transparent);
+  animation: bubble calc(0.9s + var(--y) * 0.7s) calc(var(--index) * 0.03s) ease-in both;
+}
+@keyframes bubble {
+  50% {
+    translate: 5cqmin -60cqh;
+  }
+  to {
+    translate: -4cqmin -135cqh;
+  }
+}
+.death-bubbles .death-word {
+  animation: bob 0.8s ease-in-out infinite alternate;
+}
+@keyframes bob {
+  to {
+    translate: 0 -0.25em;
+    rotate: 3deg;
+  }
+}
+
+/* Burnt. */
+.flame {
+  left: calc(var(--index) * 6.6% - 3%);
+  bottom: -6%;
+  width: 13%;
+  height: calc(28% + var(--y) * 40%);
+  clip-path: polygon(50% 0, 66% 30%, 100% 100%, 0 100%, 30% 45%);
+  background: linear-gradient(#ffe06e, #ff7a1a 45%, #e0312f);
+  transform-origin: 50% 100%;
+  animation: flame 0.28s calc(var(--x) * -0.28s) ease-in-out infinite alternate;
+}
+@keyframes flame {
+  from {
+    transform: scaleY(0.65) skewX(-7deg);
+  }
+  to {
+    transform: scaleY(1.12) skewX(7deg);
+  }
+}
+
+/* Out goes the word, over the edge. */
+.skid {
+  left: -10%;
+  top: calc(56% + var(--index) * 2.6%);
+  width: calc(60% + var(--x) * 50%);
+  height: 5px;
+  border-radius: 5px;
+  transform-origin: 0 50%;
+  animation: skid 0.5s calc(var(--index) * 0.04s) ease-out backwards;
+}
+@keyframes skid {
+  from {
+    transform: scaleX(0);
+  }
+}
+.death-slip .death-word span {
+  animation:
+    slide-in 0.5s calc(var(--index) * 0.03s) var(--bouncy) backwards,
+    fall-over 0.55s calc(0.85s + var(--index) * 0.05s) ease-in forwards;
+}
+@keyframes slide-in {
+  from {
+    translate: -90cqw 0;
+    rotate: -90deg;
+  }
+}
+@keyframes fall-over {
+  30% {
+    rotate: -14deg;
+  }
+  to {
+    translate: 0.6em 75cqh;
+    rotate: 160deg;
+  }
+}
+
+/* A computer giving up. */
+.glitch {
+  left: calc(var(--x) * 80% - 10%);
+  top: calc(var(--y) * 100%);
+  width: calc(var(--size) * 40%);
+  height: calc(var(--size) * 2.4cqmin);
+  opacity: 0.85;
+  animation: glitch 0.5s calc(var(--x) * -0.5s) steps(1) infinite;
+}
+.glitch:nth-of-type(3n) {
+  background: #fff;
+}
+.glitch:nth-of-type(3n + 1) {
+  background: #ff2bd6;
+}
+@keyframes glitch {
+  0% {
+    translate: 0 0;
+  }
+  25% {
+    translate: 24cqw -9cqh;
+    scale: 0.4 1.6;
+  }
+  50% {
+    translate: -16cqw 14cqh;
+    scale: 1.3 0.5;
+  }
+  75% {
+    translate: 9cqw 4cqh;
+    scale: 0.2 1;
+  }
+}
+.death-glitch .death-word {
+  animation: jitter 0.4s steps(1) infinite;
+}
+@keyframes jitter {
+  20% {
+    translate: -0.12em 0.05em;
+  }
+  40% {
+    translate: 0.14em -0.04em;
+    transform: skewX(-14deg);
+  }
+  60% {
+    translate: 0 0.08em;
+  }
+  80% {
+    translate: -0.05em 0;
+    transform: skewX(9deg);
+  }
+}
+
+/* At least somebody is celebrating. */
+.popper {
+  --side: 1;
+  left: -2%;
+  bottom: 0;
+  width: 1.9cqmin;
+  height: 3.4cqmin;
+  min-width: 7px;
+  min-height: 12px;
+  border-radius: 2px;
+  animation: popper 1.35s calc(var(--size) * 0.12s) cubic-bezier(0.15, 0.7, 0.6, 1) both;
+}
+.popper:nth-of-type(2n + 1) {
+  --side: -1;
+  left: 101%;
+}
+.popper:nth-of-type(3n) {
+  background: var(--fun);
+}
+.popper:nth-of-type(5n) {
+  background: #fff;
+}
+@keyframes popper {
+  60% {
+    translate: calc(var(--side) * var(--x) * 55cqw) calc(-35cqh - var(--y) * 60cqh);
+  }
+  to {
+    translate: calc(var(--side) * var(--x) * 75cqw) calc(-15cqh - var(--y) * 40cqh);
+    rotate: 1100deg;
+  }
+}
+
+/* Friendly ghosts. */
+.ghost {
+  left: calc(var(--index) * 32% + 8%);
+  bottom: -45cqmin;
+  width: 24cqmin;
+  height: 31cqmin;
+  border-radius: 12cqmin 12cqmin 3cqmin 3cqmin;
+  background:
+    radial-gradient(circle at 34% 38%, #1a1147 0 9%, transparent 10%),
+    radial-gradient(circle at 66% 38%, #1a1147 0 9%, transparent 10%),
+    radial-gradient(ellipse at 50% 60%, #1a1147 0 7%, transparent 8%),
+    color-mix(in srgb, var(--color) 28%, #fff);
+  opacity: 0.88;
+  animation: ghost 1.6s calc(var(--index) * 0.14s) ease-in-out both;
+}
+@keyframes ghost {
+  35% {
+    translate: 5cqw -75cqh;
+    rotate: 9deg;
+  }
+  65% {
+    translate: -4cqw -95cqh;
+    rotate: -9deg;
+  }
+  to {
+    translate: 3cqw -190cqh;
+    rotate: 6deg;
+  }
+}
+
+/* Paperwork. */
+.stamp {
+  width: min(86cqw, 40rem);
+  height: min(34cqw, 15rem);
+  border: 1.6cqmin solid var(--color);
+  border-radius: 3cqmin;
+  background: rgba(13, 10, 36, 0.55);
+  rotate: -9deg;
+  animation: stamp 0.28s cubic-bezier(0.6, 0, 1, 0.6) backwards;
+}
+.death-stamp .death-word {
+  rotate: -9deg;
+  animation: stamp 0.28s cubic-bezier(0.6, 0, 1, 0.6) backwards;
+}
+.death-stamp .death-word span {
+  animation: none;
+  rotate: none;
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    scale: 4;
+  }
+}
+.ink {
+  left: 50%;
+  top: 50%;
+  width: calc(var(--size) * 3cqmin);
+  height: calc(var(--size) * 3cqmin);
+  border-radius: 50%;
+  animation: ink 0.5s 0.26s ease-out both;
+}
+@keyframes ink {
+  from {
+    opacity: 0;
+    transform: rotate(var(--angle)) translateX(18cqmin);
+  }
+  to {
+    transform: rotate(var(--angle)) translateX(calc(42cqmin + var(--x) * 12cqmin));
+  }
+}

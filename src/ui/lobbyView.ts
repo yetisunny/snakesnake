@@ -2,6 +2,7 @@ import { isArenaKey } from '../config/arenas';
 import { FIGHTERS, type Fighter } from '../config/fighters';
 import { PLAYER_COLORS } from '../config/players';
 import { POWER_UPS, type PowerUpInfo } from '../config/powerUps';
+import type { Gamepads } from '../input/gamepads';
 import { SHARED_KEYS, SINGLE_PLAYER_KEYS } from '../input/keyboard';
 import type { TouchControls } from '../input/touch';
 import type { Lan } from '../lobby/lan';
@@ -51,6 +52,7 @@ export class LobbyView {
     private readonly lobby: Lobby,
     private readonly lan: Lan,
     private readonly touch: TouchControls,
+    private readonly pads: Gamepads,
     private readonly actions: LobbyActions,
     previews: FighterPreviews,
   ) {
@@ -135,6 +137,14 @@ export class LobbyView {
     setText(
       byId('mls-sub'),
       `${activeCount}P · ${rules.target ? `To ${rules.target}` : 'Endless'}`,
+    );
+    const { count } = this.pads;
+    const connected = count === 1 ? '1 controller connected' : `${count} controllers connected`;
+    setText(
+      byId('pad-hint'),
+      count > 0
+        ? `${connected} · A join · ◀ ▶ fighter · LB RB arena · Y length · Start`
+        : 'Controllers: press any button to connect (up to 4)',
     );
     this.renderPlayButton(activeCount);
   };
@@ -239,17 +249,22 @@ export class LobbyView {
     }
     if (mode === 'LOCAL') {
       const person = slots.slice(0, index).filter((s) => s.role === 'HUMAN').length;
-      return SHARED_KEYS[person].label;
+      const { label } = SHARED_KEYS[person];
+      return this.pads.seats[person]
+        ? `Controller ${person + 1} · or ${label}`
+        : `${label} · or press A on a controller`;
     }
     if (index === this.lan.mySlot) {
-      return this.touch.enabled ? 'Swipe to steer · Tap to jump' : SINGLE_PLAYER_KEYS.label;
+      return this.touch.enabled
+        ? 'Swipe to steer · Tap to jump'
+        : `${SINGLE_PLAYER_KEYS.label}${this.pads.count > 0 ? ' · or a controller' : ''}`;
     }
     if (slot.role === 'HUMAN') return '';
     if (!slot.online) return 'Reconnecting…';
     return slot.ping > 0 ? `${slot.ping} ms` : 'Connected';
   }
 
-  private selectCard(index: number): void {
+  selectCard(index: number): void {
     this.cards.forEach(({ root, chip }, i) => {
       root.classList.toggle('focused', i === index);
       chip.classList.toggle('selected', i === index);

@@ -369,6 +369,7 @@
   display: none;
 }
 #bottom-hint[data-view='chase'] [data-for='chase'],
+#bottom-hint[data-view='pad'] [data-for='pad'],
 #bottom-hint[data-view='split'] [data-for='split'],
 #bottom-hint[data-view='orbit'] [data-for='orbit'] {
   display: inline;
