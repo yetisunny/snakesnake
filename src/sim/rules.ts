@@ -4,12 +4,20 @@ export interface Rules {
   ownTrail: 'FATAL' | 'SAFE';
   fuel: 'RECHARGE' | 'FINITE';
   trails: 'INFINITE' | 'FADING';
+  powerUps: 'ON' | 'OFF';
+  /** Points that win the match, or 0 to play on without end. */
+  target: Target;
 }
+
+export const TARGETS = [15, 25, 50, 0] as const;
+export type Target = (typeof TARGETS)[number];
 
 export const DEFAULT_RULES: Readonly<Rules> = {
   ownTrail: 'FATAL',
   fuel: 'RECHARGE',
   trails: 'INFINITE',
+  powerUps: 'ON',
+  target: 25,
 };
 
 export interface EntrantSetup {

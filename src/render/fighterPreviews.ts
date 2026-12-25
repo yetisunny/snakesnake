@@ -11,13 +11,29 @@ import {
   Scene,
 } from 'three';
 import { FIGHTERS, type FighterId } from '../config/fighters';
+import { FighterAnimation, type Motion } from './fighterAnimation';
 import { buildFighterRig, type FighterRig } from './fighterRig';
 import type { Quality } from './quality';
 import { createRenderer, LIGHT_UNIT } from './stage';
 
-const SIZE = 160;
+/** Pixels of the big picture, and of the small ones in the list. */
+const SIZE = 320;
+const SMALL_SIZE = 96;
+/** The small ones stand still, turned a little to the side. */
+const SMALL_ANGLE = 0.45;
+const SMALL_PER_FRAME = 2;
+const STANDING: Motion = {
+  speed: 0,
+  steer: 0,
+  climb: null,
+  thrusting: false,
+  boosted: false,
+  cheering: false,
+};
 
 interface Preview {
+  slot: number;
+  size: number;
   canvas: HTMLCanvasElement;
   context: CanvasRenderingContext2D | null;
   color: number;
@@ -26,9 +42,12 @@ interface Preview {
   dragging: boolean;
   shown: FighterId | null;
   rig: FighterRig | null;
+  animation: FighterAnimation | null;
+  /** Time since this card was last drawn. */
+  waited: number;
 }
 
-/** The turning fighters on the lobby cards. One small renderer draws all of them in turn. */
+/** The fighters in the lobby. One small renderer draws all of them in turn. */
 export class FighterPreviews {
   private readonly renderer = createRenderer({ alpha: true, antialias: true });
   private readonly scene = new Scene();
@@ -36,11 +55,11 @@ export class FighterPreviews {
   private readonly rimLight = new DirectionalLight(0xffffff, 0.85 * LIGHT_UNIT);
   private readonly pedestalEdge = new MeshBasicMaterial({ side: DoubleSide });
   private readonly previews: Preview[] = [];
-  private time = 0;
   private turn = 0;
 
   constructor() {
     this.renderer.setSize(SIZE, SIZE, false);
+    this.renderer.setScissorTest(true);
     this.camera.position.set(0, 1.45, 4.3);
     this.camera.lookAt(0, 0.85, 0);
 
@@ -64,22 +83,27 @@ export class FighterPreviews {
     );
   }
 
-  /** Draws a fighter into `canvas` from now on. Dragging `handle` turns it. */
-  add(canvas: HTMLCanvasElement, handle: HTMLElement, color: number): void {
-    canvas.width = SIZE;
-    canvas.height = SIZE;
-    const index = this.previews.length;
+  /** Draws a slot's fighter from now on. With a `handle` it is big, and turns when dragged. */
+  add(slot: number, color: number, canvas: HTMLCanvasElement, handle?: HTMLElement): void {
+    const size = handle ? SIZE : SMALL_SIZE;
+    canvas.width = size;
+    canvas.height = size;
     const preview: Preview = {
+      slot,
+      size,
       canvas,
       context: canvas.getContext('2d'),
       color,
-      angle: index * 0.65,
-      spin: index % 2 === 0 ? 0.9 : -0.9,
+      angle: SMALL_ANGLE,
+      spin: handle ? 0.9 : 0,
       dragging: false,
       shown: null,
       rig: null,
+      animation: null,
+      waited: 0,
     };
     this.previews.push(preview);
+    if (!handle) return;
     handle.addEventListener('pointerdown', (event) => {
       preview.dragging = true;
       handle.setPointerCapture(event.pointerId);
@@ -92,37 +116,55 @@ export class FighterPreviews {
     handle.addEventListener('pointercancel', release);
   }
 
-  /** On LOW quality, each frame draws only one of the cards. */
+  /** The small pictures take turns. On LOW quality, they also take turns with the big one. */
   render(dt: number, fighters: readonly number[], quality: Quality): void {
-    this.time += dt;
-    this.turn = (this.turn + 1) % this.previews.length;
-    this.previews.forEach((preview, i) => {
+    this.turn++;
+    // Only one big picture is on screen, and phones don't show the small ones.
+    const visible = this.previews.filter(({ canvas }) => canvas.offsetParent !== null);
+    for (const preview of visible) {
       if (!preview.dragging) preview.angle += dt * preview.spin;
-      // Phones show one card at a time; skip the others.
-      if (!preview.context || preview.canvas.offsetParent === null) return;
-      if (quality === 'LOW' && i !== this.turn && preview.shown === FIGHTERS[fighters[i]].id)
-        return;
+      preview.waited += dt;
+    }
+    const big = visible.filter(({ size }) => size === SIZE);
+    const small = visible.filter(({ size }) => size !== SIZE);
+    const low = quality === 'LOW';
+    if (!low || small.length === 0 || this.turn % 2 === 0) {
+      for (const preview of big) this.draw(preview, fighters[preview.slot]);
+      if (low) return;
+    }
+    if (small.length === 0) return;
+    const count = low ? 1 : SMALL_PER_FRAME;
+    const first = low ? (this.turn - 1) / 2 : this.turn * count;
+    for (let i = 0; i < count; i++) {
+      const preview = small[(first + i) % small.length];
+      this.draw(preview, fighters[preview.slot]);
+    }
+  }
 
-      const { id } = FIGHTERS[fighters[i]];
-      if (!preview.rig || preview.shown !== id) {
-        preview.rig?.dispose();
-        preview.rig = buildFighterRig(id, preview.color);
-        preview.shown = id;
-      }
-      const { root, flames } = preview.rig;
-      root.rotation.y = preview.angle;
-      root.position.y = Math.sin(this.time * 3) * 0.035;
-      for (const flame of flames) {
-        flame.visible = true;
-        flame.scale.y = 0.55 + Math.sin(this.time * 9) * 0.25;
-      }
-      this.rimLight.color.set(preview.color);
-      this.pedestalEdge.color.set(preview.color);
-      this.scene.add(root);
-      this.renderer.render(this.scene, this.camera);
-      this.scene.remove(root);
-      preview.context.clearRect(0, 0, SIZE, SIZE);
-      preview.context.drawImage(this.renderer.domElement, 0, 0, SIZE, SIZE);
-    });
+  private draw(preview: Preview, fighter: number): void {
+    const { context, size, color } = preview;
+    if (!context) return;
+    const { id } = FIGHTERS[fighter];
+    if (!preview.rig || preview.shown !== id) {
+      preview.rig?.dispose();
+      preview.rig = buildFighterRig(id, color);
+      preview.shown = id;
+      preview.animation = new FighterAnimation(preview.rig);
+    }
+    const { root } = preview.rig;
+    root.rotation.y = preview.angle;
+    preview.animation?.update(preview.waited, STANDING);
+    preview.waited = 0;
+    this.rimLight.color.set(color);
+    this.pedestalEdge.color.set(color);
+    this.scene.add(root);
+    this.renderer.setViewport(0, 0, size, size);
+    this.renderer.setScissor(0, 0, size, size);
+    this.renderer.render(this.scene, this.camera);
+    this.scene.remove(root);
+    context.clearRect(0, 0, size, size);
+    // WebGL counts from the bottom of the picture, and a canvas from the top.
+    const { domElement } = this.renderer;
+    context.drawImage(domElement, 0, SIZE - size, size, size, 0, 0, size, size);
   }
 }

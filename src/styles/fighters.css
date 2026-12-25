@@ -1,45 +1,105 @@
-/* ==================== 3x2 PLAYER SLOT GRID ==================== */
-.slots-grid {
+/* ==================== FIGHTERS: ONE BIG CARD AND A LIST ==================== */
+.fighter-picker {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 10px;
+}
+.hero {
+  display: grid;
 }
 
 .slot-card {
+  display: none;
+  /* Above the shadow of the header, also when it isn't moving. */
   position: relative;
-  background: var(--surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background:
+    radial-gradient(
+      circle at 22% 60%,
+      color-mix(in srgb, var(--slot-color) 24%, transparent),
+      transparent 60%
+    ),
+    var(--surface);
   border-radius: var(--radius-lg);
-  padding: 12px 14px;
-  border: 1px solid var(--border);
+  padding: 14px 18px;
+  border: 2px solid var(--slot-color);
   box-shadow: var(--shadow-panel);
-  display: flex;
   flex-direction: column;
-  gap: 9px;
-  overflow: hidden;
-  transition:
-    opacity 0.16s ease,
-    border-color 0.16s ease;
+  justify-content: space-between;
+  gap: 8px;
 }
-
-.slot-card::before {
-  content: '';
-  position: absolute;
-  left: 14px;
-  top: 0;
-  width: 34px;
-  height: 2.5px;
-  border-radius: 0 0 3px 3px;
-  background: var(--slot-color, var(--accent));
-  opacity: 0.9;
+.slot-card.focused {
+  display: flex;
 }
-
 .slot-card.disabled {
-  opacity: 0.44;
+  border-color: var(--border);
 }
-.slot-card.disabled::before {
-  opacity: 0.35;
+.slot-card.disabled .slot-body {
+  opacity: 0.5;
+}
+
+.roster {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.roster-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 16px;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  min-width: 0;
+}
+.roster-chip.selected {
+  border-color: var(--slot-color);
+  background: color-mix(in srgb, var(--slot-color) 16%, var(--surface));
+}
+.roster-chip.disabled .roster-pick {
+  opacity: 0.45;
+}
+.roster-pick {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  min-height: 78px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.roster-pick .slot-dot {
+  display: none;
+}
+.roster-canvas {
+  width: 66px;
+  height: 66px;
+  flex-shrink: 0;
+}
+.roster-text {
+  min-width: 0;
+}
+.roster-text :is(b, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.roster-text b {
+  font-size: 1rem;
+  letter-spacing: 0.02em;
+  color: var(--slot-color);
+}
+.roster-text small {
+  font-size: 0.7rem;
+  color: var(--text-2);
+}
+.roster-chip .role-pill {
+  margin-right: 10px;
 }
 
 .slot-top {
@@ -53,10 +113,9 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 0.78rem;
-  font-weight: 800;
+  font-size: 1.05rem;
   letter-spacing: 0.03em;
-  color: var(--text);
+  color: var(--slot-color);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -76,8 +135,7 @@
   border: 1px solid var(--border-strong);
   background: rgba(255, 255, 255, 0.06);
   color: var(--text-2);
-  font-size: 0.68rem;
-  font-weight: 700;
+  font-size: 0.78rem;
   letter-spacing: 0.04em;
   cursor: pointer;
   white-space: nowrap;
@@ -112,19 +170,15 @@
 
 .slot-body {
   display: grid;
-  grid-template-columns: 96px 1fr;
-  gap: 12px;
+  grid-template-columns: minmax(150px, 0.8fr) 1fr;
+  gap: 20px;
   align-items: center;
 }
 
 .preview-wrap {
-  width: 96px;
-  height: 96px;
-  border-radius: 13px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: radial-gradient(circle at 50% 65%, rgba(255, 255, 255, 0.06), rgba(5, 9, 17, 0.85));
-  position: relative;
-  overflow: hidden;
+  justify-self: center;
+  width: min(100%, 210px);
+  aspect-ratio: 1;
   cursor: grab;
   touch-action: pan-y;
 }
@@ -141,7 +195,7 @@
 .slot-info {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 14px;
   min-width: 0;
 }
 
@@ -153,9 +207,9 @@
 }
 
 .char-name {
-  font-size: 0.94rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-size: 1.9rem;
+  line-height: 1.1;
+  letter-spacing: 0.03em;
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -163,12 +217,13 @@
 }
 
 .nav-arrow {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  border: 1px solid var(--border-strong);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-2);
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 0;
+  background: #5a48c8;
+  box-shadow: 0 3px 0 #392b8f;
+  color: var(--text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -181,8 +236,7 @@
 }
 
 .nav-arrow:hover {
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--text);
+  background: #6a57dc;
 }
 .nav-arrow:active {
   transform: scale(0.92);
@@ -191,21 +245,20 @@
 .stat-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 8px;
 }
 .stat-row {
   display: grid;
-  grid-template-columns: 32px 1fr;
+  grid-template-columns: 50px 1fr;
   align-items: center;
   gap: 7px;
-  font-size: 0.66rem;
-  font-weight: 700;
-  color: var(--muted);
+  font-size: 0.8rem;
+  color: var(--text-2);
   letter-spacing: 0.04em;
 }
 
 .stat-track {
-  height: 5px;
+  height: 10px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.09);
   overflow: hidden;
@@ -222,8 +275,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 0.68rem;
-  color: var(--muted);
+  font-size: 0.78rem;
+  color: var(--text-2);
   min-height: 16px;
 }
 
@@ -238,9 +291,6 @@
   cursor: pointer;
 }
 
-.preview-wrap {
-  box-shadow: inset 0 0 22px color-mix(in srgb, var(--slot-color) 14%, transparent);
-}
 .stat-fill {
   background: var(--slot-color);
 }

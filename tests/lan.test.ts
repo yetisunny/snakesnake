@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ITEM_HEIGHT } from '../src/config/powerUps';
 import { TICK } from '../src/config/tuning';
 import { Lobby } from '../src/lobby/lobby';
 import { GuestSession, type GuestOptions, type GuestStatus } from '../src/net/guestSession';
@@ -240,6 +241,24 @@ describe('LAN match', () => {
     const winner = world.hostMatch?.survivors.map((e) => e.slot);
     expect(world.guestMatch?.survivors.map((e) => e.slot)).toEqual(winner);
     expect(world.guestEvents.map((e) => e.kind)).toContain('finish');
+  });
+
+  it('shows power-ups to guests, and their effect on the guest', async () => {
+    const world = new World(40);
+    world.hostLobby.arena = 'BINARY';
+    world.hostLobby.rules.ownTrail = 'SAFE';
+    await world.run(1);
+    const match = world.start();
+    await world.run(4);
+    const mine = match.entrants[1].state;
+    const pos = mine.pos.clone().addScaledVector(mine.up, ITEM_HEIGHT);
+    match.items.set(99, { id: 99, power: 'BOOST', pos: pos.toArray(), until: 99 });
+    await world.run(0.5);
+    expect(world.guestEvents).toContainEqual({ kind: 'pickup', slot: 1, id: 99, power: 'BOOST' });
+    expect(world.guestMatch?.entrant(1)?.state.boost).toBeGreaterThan(0);
+    await world.run(6);
+    expect(match.items.size).toBeGreaterThan(0);
+    expect([...(world.guestMatch?.items.keys() ?? [])]).toEqual([...match.items.keys()]);
   });
 
   it('lets a guest return to a running round with all trails', async () => {

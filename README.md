@@ -1,6 +1,6 @@
 # Orbital Trail
 
-A 3D light-cycle arena on tiny planets, for one to six players: against bots, on a shared keyboard, or over LAN with phones and PCs.
+A 3D light-cycle arena on tiny planets, for one to six players: against bots, on a shared keyboard, or online with phones and PCs.
 
 ## Put it on GitHub Pages
 
@@ -24,27 +24,31 @@ npm run build    # create the website in dist/
 
 ## Where things are
 
-| Folder        | What it does                                                                   |
-| ------------- | ------------------------------------------------------------------------------ |
-| `src/config`  | Numbers to tweak: gravity and speeds in `tuning.ts`, arenas, fighters, colours |
-| `src/sim`     | The rules: movement, trails, crashes, bots. No graphics, so it's easy to test  |
-| `src/net`     | Connections, messages, and hiding network delay                                |
-| `src/lobby`   | Who plays, and hosting or joining rooms                                        |
-| `src/render`  | Everything 3D                                                                  |
-| `src/input`   | Keyboard and touch                                                             |
-| `src/ui`      | The screens around the game. Their HTML is in `index.html`                     |
-| `src/game.ts` | Connects all of the above                                                      |
-| `relay`       | The Cloudflare Worker for networks that block direct connections               |
+| Folder        | What it does                                                                                               |
+| ------------- | ---------------------------------------------------------------------------------------------------------- |
+| `src/config`  | Numbers to tweak: gravity and speeds in `tuning.ts`, power-ups in `powerUps.ts`, arenas, fighters, colours |
+| `src/sim`     | The rules: movement, trails, crashes, bots. No graphics, so it's easy to test                              |
+| `src/net`     | Connections, messages, and hiding network delay                                                            |
+| `src/lobby`   | Who plays, and hosting or joining rooms                                                                    |
+| `src/render`  | Everything 3D                                                                                              |
+| `src/input`   | Keyboard and touch                                                                                         |
+| `src/ui`      | The screens around the game. Their HTML is in `index.html`                                                 |
+| `src/game.ts` | Connects all of the above                                                                                  |
+| `src/assets`  | The fonts, Lilita One and Nunito, with their open licences                                                 |
+| `relay`       | The Cloudflare Worker for networks that block direct connections                                           |
 
 `sim` never imports from `render`, `ui` or `net`. Keep it that way: it lets the host, the guests and the tests run exactly the same rules.
 
-## How LAN mode works
+## How online mode works
+
+The code still calls it LAN, its first name.
 
 The host's device runs the match. Guests send their input and get back positions 30 times a second. A guest's own rider reacts immediately, because the guest runs the same rules and corrects itself when the host's answer arrives.
 
 - **With a room code**, PeerJS's free public server introduces the devices to each other. The game data then goes directly between them. If a network blocks that, it goes through a relay, if you have set one up (see below); the data stays encrypted.
 - **Without internet**, two devices on the same Wi-Fi can connect by exchanging codes. The page must already be open on both.
 - To use your own introduction server, build with `VITE_PEER_SERVER=https://your-server/path`.
+- Power-ups are decided by the host. Guests get them as events, and their effect on a rider as part of its state.
 - When you change a message in `src/net/protocol.ts`, raise `PROTOCOL_VERSION`.
 
 ## The relay

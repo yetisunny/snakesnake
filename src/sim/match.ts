@@ -1,7 +1,10 @@
 import { Vector3 } from 'three';
 import { FIGHTERS, type Fighter } from '../config/fighters';
+import type { PowerUp } from '../config/powerUps';
 import {
-  COUNTDOWN_SECONDS,
+  COUNT_FROM,
+  COUNT_LEAD_SECONDS,
+  COUNT_SECONDS,
   HIT_STOP_SECONDS,
   SLOW_MOTION_SECONDS,
   TRAIL_HEIGHT,
@@ -13,6 +16,15 @@ import { TrailPath } from './trail';
 
 export type MatchPhase = 'COUNTDOWN' | 'PLAYING' | 'HIT_STOP' | 'SLOW_MOTION' | 'OVER';
 
+/** A power-up lying in the arena, in a form that can be sent to guests. */
+export interface ItemSetup {
+  id: number;
+  power: PowerUp;
+  pos: [x: number, y: number, z: number];
+  /** Match clock at which it disappears. */
+  until: number;
+}
+
 /** Things worth a sound, an effect or a line on screen. */
 export type MatchEvent =
   | { kind: 'count'; n: number }
@@ -21,6 +33,8 @@ export type MatchEvent =
   | { kind: 'land'; slot: number }
   | { kind: 'capture'; slot: number }
   | { kind: 'callout'; slot: number; text: string; under: boolean }
+  | { kind: 'spawn'; item: ItemSetup }
+  | { kind: 'pickup'; slot: number; id: number; power: PowerUp }
   | { kind: 'crash'; slot: number; by: number | null; text: string }
   | { kind: 'finish'; winner: number | null; text: string }
   | { kind: 'over' };
@@ -57,12 +71,14 @@ const anchor = new Vector3();
 export abstract class Match {
   readonly arena: Arena;
   readonly entrants: readonly Entrant[];
+  /** Power-ups waiting to be picked up, by id. */
+  readonly items = new Map<number, ItemSetup>();
   phase: MatchPhase = 'COUNTDOWN';
   /** Seconds since the round started. Stops during a pause. */
   clock = 0;
   onEvent: (event: MatchEvent) => void = () => undefined;
-  private timer = COUNTDOWN_SECONDS;
-  private lastCount = Infinity;
+  private timer = COUNT_LEAD_SECONDS + COUNT_FROM * COUNT_SECONDS;
+  private lastCount = COUNT_FROM + 1;
 
   constructor(readonly setup: RoundSetup) {
     this.arena = createArena(setup.arena);
@@ -91,11 +107,14 @@ export abstract class Match {
       case 'COUNTDOWN':
         this.timer -= dt;
         if (this.timer <= 0) this.go();
-        else this.countTo(Math.ceil(this.timer));
+        else this.countTo(Math.ceil(this.timer / COUNT_SECONDS));
         break;
       case 'PLAYING':
         this.clock += dt;
         this.play(dt);
+        for (const { id, until } of this.items.values()) {
+          if (until <= this.clock) this.items.delete(id);
+        }
         break;
       case 'HIT_STOP':
         this.timer -= dt;
@@ -132,6 +151,12 @@ export abstract class Match {
     this.phase = 'HIT_STOP';
     this.timer = HIT_STOP_SECONDS;
     this.onEvent({ kind: 'finish', winner, text });
+  }
+
+  /** The part of an item event that host and guests carry out alike. */
+  protected applyItemEvent(event: MatchEvent): void {
+    if (event.kind === 'spawn') this.items.set(event.item.id, event.item);
+    if (event.kind === 'pickup') this.items.delete(event.id);
   }
 
   protected startTrails(): void {

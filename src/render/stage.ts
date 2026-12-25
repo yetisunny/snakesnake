@@ -18,6 +18,7 @@ import {
   PointsMaterial,
   RingGeometry,
   Scene,
+  Vector3,
   WebGLRenderer,
   type Object3D,
   type PerspectiveCamera,
@@ -72,7 +73,7 @@ export class Stage {
       this.renderer.forceContextLoss();
       this.renderer = this.openRenderer();
     }
-    this.stars.visible = quality === 'HIGH';
+    this.stars.geometry.setDrawRange(0, quality === 'HIGH' ? STARS : LOW_STARS);
     this.orbitals.visible = quality === 'HIGH';
     this.fit();
   }
@@ -141,18 +142,35 @@ function createLights(): Object3D[] {
   ];
 }
 
+const NEBULAE = [
+  { at: new Vector3(0.7, 0.35, -0.62), size: 1.05, hex: 0x4c1d95 },
+  { at: new Vector3(-0.75, 0.1, 0.65), size: 1.0, hex: 0x0e5a6e },
+  { at: new Vector3(-0.35, -0.6, -0.7), size: 0.95, hex: 0x7a1f5c },
+  { at: new Vector3(0.3, 0.85, 0.45), size: 0.7, hex: 0x1e3a8a },
+].map((nebula) => ({ ...nebula, at: nebula.at.normalize() }));
+const cloud = new Color();
+
 function createSky(): Mesh {
   const radius = 280;
-  const geometry = new IcosahedronGeometry(radius, 2);
+  const geometry = new IcosahedronGeometry(radius, 12);
   const position = geometry.getAttribute('position');
   const colors = new Float32Array(position.count * 3);
   const top = new Color(0x060a13);
   const middle = new Color(0x111a2e);
   const bottom = new Color(0x090d18);
   const color = new Color();
+  const direction = new Vector3();
   for (let i = 0; i < position.count; i++) {
-    const height = position.getY(i) / radius;
-    color.lerpColors(middle, height >= 0 ? top : bottom, Math.abs(height)).toArray(colors, i * 3);
+    direction.fromBufferAttribute(position, i).normalize();
+    const height = direction.y;
+    color.lerpColors(middle, height >= 0 ? top : bottom, Math.abs(height));
+    // Painted into the corners once, so the clouds cost nothing per frame.
+    for (const { at, size, hex } of NEBULAE) {
+      const wobble = 0.12 * Math.sin(direction.x * 9 + direction.z * 7) * Math.sin(height * 8);
+      const strength = Math.max(0, 1 - direction.distanceTo(at) / size + wobble);
+      color.add(cloud.set(hex).multiplyScalar(strength * strength));
+    }
+    color.toArray(colors, i * 3);
   }
   geometry.setAttribute('color', new BufferAttribute(colors, 3));
   return new Mesh(
@@ -161,8 +179,11 @@ function createSky(): Mesh {
   );
 }
 
+const STARS = 900;
+const LOW_STARS = 260;
+
 function createStars(): Points {
-  const count = 420;
+  const count = STARS;
   const palette = [0xffffff, 0xbae6fd, 0xfde68a, 0xfecdd3].map((hex) => new Color(hex));
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
@@ -179,7 +200,7 @@ function createStars(): Points {
   geometry.setAttribute('color', new BufferAttribute(colors, 3));
   return new Points(
     geometry,
-    new PointsMaterial({ size: 1.05, vertexColors: true, transparent: true, opacity: 0.72 }),
+    new PointsMaterial({ size: 1.15, vertexColors: true, transparent: true, opacity: 0.85 }),
   );
 }
 

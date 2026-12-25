@@ -10,7 +10,6 @@ import {
   MeshLambertMaterial,
   MeshStandardMaterial,
   ShaderMaterial,
-  SphereGeometry,
   Vector3,
   type BufferGeometry,
   type Material,
@@ -20,8 +19,13 @@ import type { Quality } from './quality';
 
 /** Radius of a crater floor, relative to the planet's. */
 const CRATER_DEPTH = 0.985;
+/** Stays below the camera, which hangs about 7 above the ground. */
+const ATMOSPHERE_HEIGHT = 3.2;
 
 type Overlay = Mesh<BufferGeometry, Material>;
+
+/** Lets trails and riders on the far side shine through a little. */
+const GLASS = { transparent: true, opacity: 0.84 };
 
 const SURFACES: Readonly<Record<Quality, Material>> = {
   HIGH: new MeshStandardMaterial({
@@ -29,8 +33,9 @@ const SURFACES: Readonly<Record<Quality, Material>> = {
     roughness: 0.88,
     metalness: 0.06,
     flatShading: true,
+    ...GLASS,
   }),
-  LOW: new MeshLambertMaterial({ vertexColors: true, flatShading: true }),
+  LOW: new MeshLambertMaterial({ vertexColors: true, flatShading: true, ...GLASS }),
 };
 
 /** The planets of one arena. */
@@ -48,7 +53,7 @@ export class ArenaView {
       const group = new Group();
       group.position.set(...planet.center);
       const surface = createSurface(planet);
-      const grid = createGrid(planet);
+      const grid = createGrid(surface, planet);
       const shells = [createAtmosphere(planet)];
       if (planets.length > 1) shells.push(createGravityShell(planet));
       group.add(surface, grid, ...shells);
@@ -78,7 +83,7 @@ export class ArenaView {
 export function createSurface(planet: PlanetConfig): Mesh {
   const geometry: BufferGeometry = new IcosahedronGeometry(
     planet.radius,
-    planet.radius >= 24 ? 4 : 3,
+    planet.radius >= 18 ? 4 : 3,
   );
   const position = geometry.getAttribute('position');
   const colors = new Float32Array(position.count * 3);
@@ -110,21 +115,33 @@ export function createSurface(planet: PlanetConfig): Mesh {
     middle.set(0, 0, 0);
     for (let k = 0; k < 3; k++) middle.add(corner.fromBufferAttribute(position, i + k));
     const noise = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
-    const shade = inCrater(middle.normalize()) ? 0.31 + noise * 0.04 : 0.39 + noise * 0.08;
+    const shade = inCrater(middle.normalize()) ? 0.2 + noise * 0.03 : 0.27 + noise * 0.06;
     const [red, green, blue] = planet.tint;
-    color.setRGB(shade * red, shade * green, shade * blue);
+    // Raised to a power, which turns the slight tints into clear colours.
+    color.setRGB(shade * red ** 3, shade * green ** 2, shade * blue ** 4);
     for (let k = 0; k < 3; k++) color.toArray(colors, (i + k) * 3);
   }
   geometry.setAttribute('color', new BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
-  return new Mesh(geometry);
+  const surface = new Mesh(geometry);
+  // Before everything else that is see-through, so that it still hides glows behind it.
+  surface.renderOrder = -1;
+  return surface;
 }
 
-function createGrid({ radius }: PlanetConfig): Overlay {
-  return new Mesh(
-    new SphereGeometry(radius * 1.003, 22, 12),
-    new MeshBasicMaterial({ color: 0xcbd5e1, wireframe: true, transparent: true, opacity: 0.12 }),
+/** Neon lines along the edges of the surface, in the colour of the planet's sky. */
+function createGrid(surface: Mesh, { atmosphere }: PlanetConfig): Overlay {
+  const grid = new Mesh(
+    surface.geometry,
+    new MeshBasicMaterial({
+      color: new Color(...atmosphere),
+      wireframe: true,
+      transparent: true,
+      opacity: 0.2,
+    }),
   );
+  grid.scale.setScalar(1.0015);
+  return grid;
 }
 
 /** Shows how far a planet's pull reaches, in arenas where that matters. */
@@ -141,31 +158,37 @@ function createGravityShell({ radius }: PlanetConfig): Overlay {
   );
 }
 
+/** A glow that is brightest at the planet's edge and fades out into space. */
 function createAtmosphere({ radius, atmosphere }: PlanetConfig): Overlay {
+  const outer = radius + ATMOSPHERE_HEIGHT;
+  // How much the shell faces the camera right where the planet's edge covers it.
+  const edge = Math.sqrt(1 - (radius / outer) ** 2);
   return new Mesh(
-    new IcosahedronGeometry(radius * 1.065, 3),
+    new IcosahedronGeometry(outer, 10),
     new ShaderMaterial({
       transparent: true,
       side: BackSide,
       depthWrite: false,
       blending: AdditiveBlending,
-      uniforms: { tint: { value: new Vector3(...atmosphere) } },
+      uniforms: { tint: { value: new Vector3(...atmosphere) }, edge: { value: edge } },
       vertexShader: /* glsl */ `
         varying vec3 vNormal;
         varying vec3 vToCamera;
         void main() {
           vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
-          vNormal = normalize(normalMatrix * normal);
-          vToCamera = normalize(-viewPosition.xyz);
+          vNormal = normalize(normalMatrix * normalize(position));
+          vToCamera = -viewPosition.xyz;
           gl_Position = projectionMatrix * viewPosition;
         }`,
       fragmentShader: /* glsl */ `
         uniform vec3 tint;
+        uniform float edge;
         varying vec3 vNormal;
         varying vec3 vToCamera;
         void main() {
-          float rim = clamp(1.0 - max(dot(vNormal, -vToCamera), 0.0), 0.0, 1.0);
-          gl_FragColor = vec4(tint, pow(rim, 3.2) * 0.62);
+          float depth = max(dot(normalize(vNormal), -normalize(vToCamera)), 0.0) / edge;
+          float glow = min(depth, 1.0);
+          gl_FragColor = vec4(tint, glow * glow * glow * 0.8);
         }`,
     }),
   );

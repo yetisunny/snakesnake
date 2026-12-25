@@ -1,0 +1,100 @@
+import type { Viewport } from '../render/stage';
+
+/** Must match --death-time in motion.css. */
+const DEATH_MS = 1_700;
+
+interface DeathStyle {
+  name: string;
+  words: readonly string[];
+  /** Class names of the pieces that move around the word, and how many of each. */
+  pieces: Readonly<Record<string, number>>;
+}
+
+/** motion.css says how each of these moves. */
+const STYLES: readonly DeathStyle[] = [
+  { name: 'splat', words: ['SPLAT!', 'SPLOOSH!'], pieces: { blob: 14 } },
+  { name: 'smash', words: ['SMASH!', 'CRUNCH!'], pieces: { crack: 9, shard: 16 } },
+  { name: 'signal', words: ['SIGNAL LOST', 'NO RIDER'], pieces: { shutter: 2, beam: 1 } },
+  { name: 'space', words: ['BYE BYE!', 'LOST IN SPACE'], pieces: { streak: 18 } },
+  { name: 'bonk', words: ['BONK!', 'OOPS!'], pieces: { bang: 1, star: 6 } },
+];
+
+/** A short, silly animation over the part of the screen of whoever just crashed. */
+export class DeathScreen {
+  private readonly playing = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
+  private upcoming: DeathStyle[] = [];
+
+  /** `onEnd` runs when the last animation is over, but not after `clear`. */
+  constructor(private readonly onEnd: () => void) {}
+
+  get active(): boolean {
+    return this.playing.size > 0;
+  }
+
+  play([x, y, width, height]: Viewport['area'], color: string, cause: string): void {
+    const style = this.nextStyle();
+    const panel = document.createElement('div');
+    panel.className = `death death-${style.name}`;
+    panel.style.cssText = `left:${x * 100}%;bottom:${y * 100}%;width:${width * 100}%;height:${height * 100}%`;
+    panel.style.setProperty('--color', color);
+    for (const [kind, count] of Object.entries(style.pieces)) {
+      for (let i = 0; i < count; i++) panel.append(createPiece(kind, i, count));
+    }
+    const text = document.createElement('p');
+    text.className = 'death-cause';
+    text.textContent = cause;
+    panel.append(createWord(style.words[Math.floor(Math.random() * style.words.length)]), text);
+    document.body.append(panel);
+    this.playing.set(
+      panel,
+      setTimeout(() => {
+        this.remove(panel);
+        if (!this.active) this.onEnd();
+      }, DEATH_MS),
+    );
+  }
+
+  clear(): void {
+    for (const panel of [...this.playing.keys()]) this.remove(panel);
+  }
+
+  private remove(panel: HTMLElement): void {
+    clearTimeout(this.playing.get(panel));
+    this.playing.delete(panel);
+    panel.remove();
+  }
+
+  /** Shows every style once before any comes back. */
+  private nextStyle(): DeathStyle {
+    if (this.upcoming.length === 0) this.upcoming = [...STYLES];
+    return this.upcoming.splice(Math.floor(Math.random() * this.upcoming.length), 1)[0];
+  }
+}
+
+function createPiece(kind: string, index: number, count: number): HTMLElement {
+  const piece = document.createElement('i');
+  piece.className = `death-piece ${kind}`;
+  const angle = ((index + Math.random() * 0.6) / count) * 360;
+  piece.style.setProperty('--index', String(index));
+  piece.style.setProperty('--angle', `${angle}deg`);
+  piece.style.setProperty('--x', String(Math.random()));
+  piece.style.setProperty('--y', String(Math.random()));
+  piece.style.setProperty('--size', String(0.5 + Math.random()));
+  return piece;
+}
+
+function createWord(word: string): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'death-word';
+  box.style.setProperty('--length', String(word.length));
+  box.append(
+    ...Array.from(word, (letter, i) => {
+      const span = document.createElement('span');
+      span.textContent = letter;
+      span.style.setProperty('--index', String(i));
+      span.style.setProperty('--tilt', `${Math.random() * 24 - 12}deg`);
+      return span;
+    }),
+  );
+  return box;
+}

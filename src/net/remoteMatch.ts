@@ -68,6 +68,7 @@ export class RemoteMatch extends Match {
     if (resume) {
       this.phase = 'PLAYING';
       this.clock = resume.clock;
+      for (const item of resume.items) this.items.set(item.id, item);
       for (const entrant of this.entrants) entrant.alive = resume.alive.includes(entrant.slot);
     } else {
       this.startTrails();
@@ -130,7 +131,8 @@ export class RemoteMatch extends Match {
       this.addTrailPoint(this.trailQueue.shift());
     }
     while (this.eventQueue.length > 0 && this.eventQueue[0].time <= this.clock) {
-      this.applyEvent(this.eventQueue.shift()?.event);
+      const next = this.eventQueue.shift();
+      if (next) this.applyEvent(next.event);
     }
     if (this.setup.rules.trails === 'FADING') {
       for (const { trail } of this.entrants) trail.prune(this.clock - TRAIL_FADE_SECONDS);
@@ -171,8 +173,8 @@ export class RemoteMatch extends Match {
     entrant.trail.append(point, up, update.altitude, update.time);
   }
 
-  private applyEvent(event: SharedEvent | undefined): void {
-    if (!event) return;
+  private applyEvent(event: SharedEvent): void {
+    this.applyItemEvent(event);
     if (event.kind === 'finish') {
       this.finish(event.winner, event.text);
       return;

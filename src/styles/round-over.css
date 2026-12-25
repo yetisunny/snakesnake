@@ -5,7 +5,7 @@
   background: var(--surface-strong);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--border-strong);
+  border: 2px solid var(--border-strong);
   border-radius: 24px;
   padding: 24px;
   text-align: center;
@@ -28,8 +28,7 @@
 }
 
 #round-title {
-  font-size: clamp(1.35rem, 4.5vw, 1.75rem);
-  font-weight: 900;
+  font-size: clamp(1.5rem, 5vw, 2.1rem);
   letter-spacing: -0.01em;
   margin-bottom: 4px;
 }
@@ -68,7 +67,7 @@
   font-variant-numeric: tabular-nums;
 }
 .podium-table td:last-child {
-  font-size: 1rem;
+  font-size: 1.25rem;
   font-weight: 900;
 }
 .podium-table small {
@@ -109,4 +108,56 @@
   gap: 10px;
   justify-content: center;
   flex-wrap: wrap;
+}
+
+.round-wait {
+  font-size: 0.8rem;
+  color: var(--text-2);
+  margin-bottom: 12px;
+}
+
+/* The three best of a finished match, with the winner in the middle. */
+.podium {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.podium-step {
+  flex: 0 1 104px;
+  min-width: 0;
+  order: 3;
+}
+.podium-step:nth-child(1) {
+  order: 2;
+}
+.podium-step:nth-child(2) {
+  order: 1;
+}
+.podium-step span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--step-color);
+  margin-bottom: 4px;
+}
+.podium-step b {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  border-radius: 8px 8px 0 0;
+  border-top: 3px solid var(--step-color);
+  background: linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.02));
+  font-weight: 900;
+}
+.podium-step.place-1 b {
+  height: 66px;
+  font-size: 1.5rem;
+}
+.podium-step.place-2 b {
+  height: 46px;
 }

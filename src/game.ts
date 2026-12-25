@@ -1,12 +1,13 @@
 import { Sound } from './audio/sound';
 import { ARENAS } from './config/arenas';
+import { PLAYER_COLORS } from './config/players';
 import { MAX_FRAME } from './config/tuning';
 import { readHuman } from './input/human';
 import { Keyboard, SHARED_KEYS, SINGLE_PLAYER_KEYS } from './input/keyboard';
 import { TouchControls } from './input/touch';
 import { isRoomCode, Lan } from './lobby/lan';
 import { Lobby, type PlayMode } from './lobby/lobby';
-import { scoreEvent, startRoundScores } from './lobby/scores';
+import { champion, scoreEvent, startRoundScores } from './lobby/scores';
 import { ArenaView } from './render/arenaView';
 import { Effects } from './render/effects';
 import { FighterPreviews } from './render/fighterPreviews';
@@ -18,6 +19,7 @@ import { Stage, type Viewport } from './render/stage';
 import { BotController } from './sim/bot';
 import { LocalMatch, type Controller } from './sim/localMatch';
 import type { Match, MatchEvent } from './sim/match';
+import { DeathScreen } from './ui/deathScreen';
 import { byId, onClick, setText } from './ui/dom';
 import { Hud } from './ui/hud';
 import { LanPanel } from './ui/lanPanel';
@@ -56,6 +58,10 @@ export class Game {
   private readonly previews = new FighterPreviews();
   private readonly hud = new Hud();
   private readonly roundOver = new RoundOver();
+  private readonly deathScreen = new DeathScreen(() => {
+    if (this.match?.phase === 'OVER') this.showResults();
+    this.updateView();
+  });
   private readonly graphics = new GraphicsSetting((quality) => {
     this.applyQuality(quality);
   });
@@ -148,9 +154,24 @@ export class Game {
   }
 
   private nextRound(): void {
-    if (!this.match || !this.lan.isInCharge) return;
+    const { match, lobby } = this;
+    if (!match || !this.lan.isInCharge || !this.canMoveOn) return;
+    const playing = match.entrants.map(({ slot }) => slot);
+    if (
+      match.phase === 'OVER' &&
+      champion(lobby.slots, playing, match.setup.rules.target) !== null
+    ) {
+      this.startMatch();
+      return;
+    }
     this.round++;
     this.startRound();
+  }
+
+  /** A round can only be skipped once no person is left in it, or a slip on R would end it. */
+  private get canMoveOn(): boolean {
+    const people = this.lobby.slots.map(({ role }) => role === 'HUMAN' || role === 'REMOTE');
+    return this.match?.phase === 'OVER' || !this.match?.survivors.some(({ slot }) => people[slot]);
   }
 
   private startRound(): void {
@@ -207,6 +228,7 @@ export class Game {
   }
 
   private clearScene(): void {
+    this.deathScreen.clear();
     if (!this.scene) return;
     this.stage.scene.remove(this.scene.object);
     this.scene.dispose();
@@ -220,17 +242,32 @@ export class Game {
     host?.relay(event);
     this.sound.react(event);
     this.scene?.react(event);
-    this.hud.react(event, this.lobby.slots);
+    this.hud.react(event, this.lobby.slots, this.mySlots);
     if (event.kind === 'go') {
       // Whatever was pressed during the countdown doesn't count.
       this.keyboard.clearPresses();
       this.touch.takeJump();
     } else if (event.kind === 'finish') {
       this.resultText = event.text;
-    } else if (event.kind === 'over' && this.match) {
-      this.roundOver.show(this.match, this.lobby.slots, this.resultText, this.lan.isInCharge);
+    } else if (event.kind === 'crash') {
+      this.showDeath(event.slot, event.text);
+    } else if (event.kind === 'over' && !this.deathScreen.active) {
+      this.showResults();
     }
     if (['go', 'crash', 'finish', 'over'].includes(event.kind)) this.updateView();
+  }
+
+  private showResults(): void {
+    if (!this.match) return;
+    this.roundOver.show(this.match, this.lobby.slots, this.resultText, this.lan.isInCharge);
+  }
+
+  /** Over the whole screen, or over the part of whoever crashed when it is split. */
+  private showDeath(slot: number, cause: string): void {
+    const index = this.mySlots.indexOf(slot);
+    if (index < 0) return;
+    const { area } = this.viewports.at(index) ?? { area: FULL_SCREEN };
+    this.deathScreen.play(area, PLAYER_COLORS[slot].css, cause);
   }
 
   private keepScore(event: MatchEvent): void {
@@ -258,7 +295,8 @@ export class Game {
     const alone = match?.entrant(mySlots[0]);
     const running = match?.phase === 'COUNTDOWN' || match?.phase === 'PLAYING';
 
-    if (match && running && !split && !alone?.alive) {
+    // The camera stays with whoever crashed until their death screen is over.
+    if (match && running && !split && !alone?.alive && !this.deathScreen.active) {
       const stillThere = this.spectated !== null && match.entrant(this.spectated)?.alive;
       if (!stillThere) this.spectated = match.survivors.at(0)?.slot ?? null;
     }
@@ -266,7 +304,7 @@ export class Game {
     const showName = running && watching && !this.wholeArena;
     this.hud.showSpectated(showName ? `${watching.name} (${watching.fighter.name})` : null);
 
-    byId('btn-restart').hidden = !this.lan.isInCharge;
+    byId('btn-restart').hidden = !this.lan.isInCharge || !this.canMoveOn;
     this.orbit.enabled = !match || this.wholeArena;
     this.touch.setActive(running && !this.wholeArena && (alone?.alive ?? false));
     const splitView = match !== null && split && !this.wholeArena;
@@ -275,7 +313,9 @@ export class Game {
     const chaseLabel = split ? `Split ${mySlots.length}P` : 'Chase';
     setText(byId('cam-label'), this.wholeArena ? 'System' : chaseLabel);
     const hint = this.wholeArena ? 'orbit' : split ? 'split' : 'chase';
-    this.hud.showHint(match && !this.touch.enabled ? hint : null);
+    // Someone who is out has nothing to steer.
+    const useful = match && (this.wholeArena || split || alone?.alive);
+    this.hud.showHint(useful && !this.touch.enabled ? hint : null);
   }
 
   private get viewports(): Viewport[] {
@@ -318,7 +358,7 @@ export class Game {
     this.arenaView = new ArenaView(arena, this.graphics.quality);
     this.stage.scene.add(this.arenaView.object);
     const { planets } = ARENAS[arena];
-    this.stage.setArenaScale(planets.length > 1 ? 46 : planets[0].radius);
+    this.stage.setArenaScale(planets.length > 1 ? 35 : planets[0].radius);
   };
 
   private applyQuality(quality: Quality): void {
@@ -349,8 +389,9 @@ export class Game {
       const flying = match.entrants.filter((e) => e.alive && e.state.thrusting).length;
       this.sound.setJets(match.phase === 'PLAYING' ? flying : 0);
       scene.update(dt);
-      this.hud.update(match);
-      const me = match.entrant(this.mySlots[0]);
+      const { mySlots } = this;
+      const me = match.entrant(mySlots[0]);
+      this.hud.update(match, mySlots.length === 1 ? me : undefined);
       if (me) this.touch.showFuel(me.state.fuel, me.state.grounded);
     } else {
       this.orbit.drift(dt, ARENAS[this.lobby.arena].orbitDistance);

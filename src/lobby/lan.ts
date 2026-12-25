@@ -41,7 +41,8 @@ export class Lan {
   guest: GuestSession | null = null;
   private stopHosting: () => void = () => undefined;
   private acceptReply: ((code: string) => Promise<void>) | null = null;
-  private name = 'PILOT';
+  /** Empty until the person fills it in; then they are simply called P1, P2 and so on. */
+  private name = '';
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -70,11 +71,11 @@ export class Lan {
   }
 
   setName(raw: string): void {
-    this.name = cleanName(raw, 'PILOT');
+    this.name = cleanName(raw, '');
     if (this.guest) this.guest.updateProfile({ name: this.name });
     else if (this.lobby.mode === 'LAN') {
       this.lobby.update(({ slots }) => {
-        slots[0].name = this.name;
+        slots[0].name = this.name || 'P1';
       });
     }
   }
@@ -93,7 +94,7 @@ export class Lan {
 
   openRoom(): void {
     this.leave();
-    this.lobby.setMode('LAN', this.name);
+    this.lobby.setMode('LAN', this.name || 'P1');
     this.host = new HostSession(this.lobby);
     this.announce(createCode());
   }
@@ -132,7 +133,7 @@ export class Lan {
   private join(connect: () => Promise<Link>, code: string | null): void {
     const { fighter } = this.lobby.slots[this.mySlot];
     this.leave({ keepAddress: true });
-    this.lobby.setMode('LAN', this.name);
+    this.lobby.setMode('LAN', this.name || 'P1');
     const profile: Profile = { name: this.name, fighter, ready: false };
     const session: GuestSession = new GuestSession({
       ...this.guestEvents,
@@ -220,7 +221,7 @@ export class Lan {
       this.guestEvents.onEnd();
     }
     if (!keepAddress) rememberRoom(null);
-    this.lobby.setMode('LAN', this.name);
+    this.lobby.setMode('LAN', this.name || 'P1');
     this.setState({ view: 'idle' });
   }
 

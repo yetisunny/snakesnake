@@ -1,13 +1,18 @@
 import { Group, Vector3 } from 'three';
 import { PLAYER_COLORS } from '../config/players';
+import { POWER_UPS } from '../config/powerUps';
 import type { Entrant, Match, MatchEvent } from '../sim/match';
 import type { Effects } from './effects';
+import { ItemViews } from './itemViews';
 import type { Quality } from './quality';
 import { RiderView } from './riderView';
 import { TrailMesh } from './trailMesh';
 import { TRAIL_HEIGHT } from '../config/tuning';
 
 const EXHAUST_SECONDS = 0.055;
+/** Bursts for the winner of a round, and the seconds between them. */
+const FIREWORKS = 5;
+const FIREWORK_SECONDS = 0.16;
 
 const anchor = new Vector3();
 const exhaust = new Vector3();
@@ -27,12 +32,16 @@ export class MatchScene {
   /** How strongly the cameras shake. Fades by itself. */
   shake = 0;
   private readonly actors = new Map<number, Actor>();
+  private readonly items: ItemViews;
+  private fireworks: { color: number; left: number; wait: number } | null = null;
 
   constructor(
-    match: Match,
+    private readonly match: Match,
     private readonly effects: Effects,
     quality: Quality,
   ) {
+    this.items = new ItemViews(match, quality);
+    this.object.add(this.items.object);
     for (const entrant of match.entrants) {
       const color = PLAYER_COLORS[entrant.slot].hex;
       const rider = new RiderView(entrant, match.arena, color);
@@ -47,10 +56,17 @@ export class MatchScene {
   }
 
   setQuality(quality: Quality): void {
+    this.items.setQuality(quality);
     for (const { trail } of this.actors.values()) trail.setQuality(quality);
   }
 
   react(event: MatchEvent): void {
+    if (event.kind === 'finish' && event.winner !== null) {
+      const { hex } = PLAYER_COLORS[event.winner];
+      this.fireworks = { color: hex, left: FIREWORKS, wait: 0 };
+      const champion = this.actors.get(event.winner);
+      if (champion) champion.rider.cheering = true;
+    }
     if (!('slot' in event)) return;
     const actor = this.actors.get(event.slot);
     if (!actor) return;
@@ -69,9 +85,19 @@ export class MatchScene {
         this.effects.ring(pos, up, color);
         break;
       case 'crash':
+        rider.crash();
         this.shake = Math.max(this.shake, 0.7);
         this.effects.burst(pos, up, color, { count: 30, speed: [4, 13], lifetime: 0.68 });
+        this.effects.burst(pos, up, 0xffffff, { count: 10, speed: [8, 18], lifetime: 0.3 });
+        this.effects.ring(pos, up, color, 3);
         break;
+      case 'pickup': {
+        const { color: glow } = POWER_UPS[event.power];
+        rider.bounce(1.2);
+        this.effects.burst(pos, up, glow, { count: 14, speed: [3, 8], lifetime: 0.4 });
+        this.effects.ring(pos, up, glow, 1.6);
+        break;
+      }
       case 'callout':
         break;
     }
@@ -79,18 +105,22 @@ export class MatchScene {
 
   update(dt: number): void {
     this.shake = Math.max(0, this.shake - dt * 1.8);
+    this.items.update(dt);
+    this.celebrate(dt);
     for (const actor of this.actors.values()) {
       const { entrant, rider, trail } = actor;
       const { pos, up, forward } = entrant.pose;
       rider.update(dt, this.shake);
       trail.update(dt, entrant.alive ? anchor.copy(pos).addScaledVector(up, TRAIL_HEIGHT) : null);
 
-      if (!entrant.alive || !entrant.state.thrusting) continue;
+      const { thrusting, boost } = entrant.state;
+      if (!entrant.alive || (!thrusting && boost <= 0)) continue;
       actor.nextExhaust -= dt;
       if (actor.nextExhaust > 0) continue;
       actor.nextExhaust = EXHAUST_SECONDS;
       exhaust.copy(pos).addScaledVector(up, 0.35).addScaledVector(forward, -0.25);
-      const fire = Math.random() > 0.4 ? 0xffb703 : 0xfb8500;
+      const flame = Math.random() > 0.4 ? 0xffb703 : 0xfb8500;
+      const fire = boost > 0 ? POWER_UPS.BOOST.color : flame;
       this.effects.burst(exhaust, down.copy(up).negate(), fire, {
         count: 2,
         speed: [1.5, 3.6],
@@ -99,7 +129,22 @@ export class MatchScene {
     }
   }
 
+  private celebrate(dt: number): void {
+    const { fireworks } = this;
+    const winner = this.match.survivors.at(0);
+    if (!fireworks || !winner || fireworks.left === 0) return;
+    fireworks.wait -= dt;
+    if (fireworks.wait > 0) return;
+    fireworks.wait = FIREWORK_SECONDS;
+    fireworks.left--;
+    const { pos, up } = winner.pose;
+    exhaust.randomDirection().multiplyScalar(2.5).add(pos).addScaledVector(up, 3);
+    const color = fireworks.left % 2 ? 0xffffff : fireworks.color;
+    this.effects.burst(exhaust, up, color, { count: 16, speed: [3, 9], lifetime: 0.6 });
+  }
+
   dispose(): void {
+    this.items.dispose();
     for (const { rider, trail } of this.actors.values()) {
       rider.dispose();
       trail.dispose();

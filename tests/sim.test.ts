@@ -1,8 +1,9 @@
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ARENAS, type ArenaKey } from '../src/config/arenas';
 import { FIGHTERS } from '../src/config/fighters';
-import { OWN_TRAIL_SKIP, TICK, TRAIL_STEP } from '../src/config/tuning';
+import { BOOST_SPEED, ITEM_HEIGHT, type PowerUp } from '../src/config/powerUps';
+import { COUNT_SECONDS, OWN_TRAIL_SKIP, TICK, TRAIL_STEP } from '../src/config/tuning';
 import { altitudeOver, createArena, spawnPoints } from '../src/sim/arena';
 import { BotController } from '../src/sim/bot';
 import { touchTrail } from '../src/sim/collision';
@@ -128,12 +129,14 @@ describe('stepRider', () => {
 });
 
 describe('trails', () => {
+  const [{ radius }] = createArena('MEDIUM').planets;
+
   function straightTrail(length: number, height = 0.56): TrailPath {
     const trail = new TrailPath();
     const up = new Vector3(0, 1, 0);
-    trail.start(new Vector3(0, 28 + height, 0), up, new Vector3(1, 0, 0), 0);
+    trail.start(new Vector3(0, radius + height, 0), up, new Vector3(1, 0, 0), 0);
     for (let i = 1; i < length; i++) {
-      trail.extend(new Vector3(i * TRAIL_STEP * 1.01, 28 + height, 0), up, height - 0.56, i);
+      trail.extend(new Vector3(i * TRAIL_STEP * 1.01, radius + height, 0), up, height - 0.56, i);
     }
     return trail;
   }
@@ -163,6 +166,27 @@ describe('trails', () => {
 describe('LocalMatch', () => {
   const straight: Controller = { sample: () => NEUTRAL_INPUT };
 
+  it('counts down in equal steps', () => {
+    const entrants = [0, 1].map((slot) => ({ slot, name: `P${slot + 1}`, fighter: 0 }));
+    const match = new LocalMatch(
+      { arena: 'MEDIUM', rules: DEFAULT_RULES, round: 1, entrants },
+      () => straight,
+    );
+    const ticks: number[] = [];
+    let tick = 0;
+    match.onEvent = ({ kind }) => {
+      if (kind === 'count' || kind === 'go') ticks.push(tick);
+    };
+    while (match.phase === 'COUNTDOWN') {
+      tick++;
+      match.advance(TICK);
+    }
+    expect(ticks).toHaveLength(4);
+    for (let i = 1; i < 4; i++) {
+      expect(Math.abs((ticks[i] - ticks[i - 1]) * TICK - COUNT_SECONDS)).toBeLessThan(0.02);
+    }
+  });
+
   function play(match: LocalMatch, seconds: number): MatchEvent[] {
     const events: MatchEvent[] = [];
     match.onEvent = (event) => events.push(event);
@@ -188,5 +212,46 @@ describe('LocalMatch', () => {
     for (const { state } of match.entrants) {
       expect(Number.isFinite(state.pos.length() + state.fuel)).toBe(true);
     }
+  });
+
+  /** Puts a power-up right in front of a rider, and plays until it is picked up. */
+  function give(match: LocalMatch, slot: number, power: PowerUp): MatchEvent[] {
+    const { state } = match.entrants[slot];
+    const pos = state.pos.clone().addScaledVector(state.up, ITEM_HEIGHT);
+    match.items.set(99, { id: 99, power, pos: pos.toArray(), until: Infinity });
+    return play(match, TICK * 1.5);
+  }
+
+  function running(change: Partial<RoundSetup> = {}): LocalMatch {
+    const match = new LocalMatch(setup(2, { arena: 'TINY', ...change }), () => straight);
+    play(match, 4);
+    expect(match.phase).toBe('PLAYING');
+    return match;
+  }
+
+  it('puts power-ups away from riders, lets them expire, and can do without', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.4);
+    const rules = { ...DEFAULT_RULES, ownTrail: 'SAFE' as const };
+    const apart: Partial<RoundSetup> = { arena: 'BINARY', rules };
+    const events = play(new LocalMatch(setup(2, apart), () => straight), 30);
+    vi.restoreAllMocks();
+    expect(events.some((e) => e.kind === 'spawn')).toBe(true);
+    const off = { ...apart, rules: { ...rules, powerUps: 'OFF' as const } };
+    const without = play(new LocalMatch(setup(2, off), () => straight), 30);
+    expect(without.some((e) => e.kind === 'spawn')).toBe(false);
+
+    const match = running();
+    match.items.set(5, { id: 5, power: 'BOOST', pos: [99, 0, 0], until: match.clock + 0.1 });
+    play(match, 0.2);
+    expect(match.items.has(5)).toBe(false);
+  });
+
+  it('boosts a rider for a while', () => {
+    const match = running();
+    const [boosted, normal] = match.entrants;
+    expect(give(match, 0, 'BOOST').map((e) => e.kind)).toContain('pickup');
+    play(match, TICK * 2);
+    expect(boosted.state.vel.length()).toBeCloseTo(boosted.fighter.runSpeed * BOOST_SPEED);
+    expect(normal.state.vel.length()).toBeCloseTo(normal.fighter.runSpeed);
   });
 });

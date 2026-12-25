@@ -108,7 +108,7 @@ export class LanPanel {
         this.showStatus('Not connected', state.problem ? 'error' : null);
         this.note.textContent = state.problem
           ? PROBLEMS[state.problem]
-          : 'One person hosts, up to five others join with the code. Works best when everyone is on the same Wi-Fi.';
+          : 'One person hosts, up to five others join with the code. It works on the same Wi-Fi and over the internet.';
         break;
       case 'connecting':
         this.showStatus(state.again ? 'Reconnecting…' : 'Connecting…', 'pending');

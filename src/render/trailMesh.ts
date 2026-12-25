@@ -114,6 +114,8 @@ export class TrailMesh {
       this.firstSeq = oldestSeq;
       this.writtenSeq = oldestSeq - 1;
     }
+    // Points can be gone again before they were ever drawn.
+    this.writtenSeq = Math.max(this.writtenSeq, oldestSeq - 1);
     const firstChanged = this.writtenSeq + 1 - this.firstSeq;
     for (let seq = this.writtenSeq + 1; seq <= newest.seq; seq++) {
       const i = seq - oldestSeq;

@@ -1,11 +1,13 @@
 import { isArenaKey } from '../config/arenas';
 import { FIGHTERS, type Fighter } from '../config/fighters';
 import { PLAYER_COLORS } from '../config/players';
+import { POWER_UPS, type PowerUpInfo } from '../config/powerUps';
 import { SHARED_KEYS, SINGLE_PLAYER_KEYS } from '../input/keyboard';
 import type { TouchControls } from '../input/touch';
 import type { Lan } from '../lobby/lan';
 import type { Lobby, PlayMode, Slot } from '../lobby/lobby';
 import type { FighterPreviews } from '../render/fighterPreviews';
+import { TARGETS } from '../sim/rules';
 import { byId, find, fromTemplate, onClick, setText } from './dom';
 
 type Tab = 'lan' | 'fighters' | 'arena';
@@ -16,6 +18,7 @@ const MODE_BUTTONS: Record<PlayMode, string> = {
   LAN: 'mode-lan',
 };
 
+/** A slot is shown twice: as a chip in the list, and as the big card while it is selected. */
 interface Card {
   root: HTMLElement;
   name: HTMLElement;
@@ -24,8 +27,10 @@ interface Card {
   stats: HTMLElement[];
   hint: HTMLElement;
   kick: HTMLElement;
-  /** The small button that selects this card on phones. */
-  pill: HTMLElement;
+  chip: HTMLElement;
+  chipName: HTMLElement;
+  chipFighter: HTMLElement;
+  chipRole: HTMLElement;
 }
 
 export interface LobbyActions {
@@ -40,6 +45,7 @@ export class LobbyView {
   private readonly sheet = byId('lobby-sheet');
   private readonly playButton = byId('btn-play', HTMLButtonElement);
   private readonly cards: Card[];
+  private mySlot = 0;
 
   constructor(
     private readonly lobby: Lobby,
@@ -51,6 +57,7 @@ export class LobbyView {
     this.cards = lobby.slots.map((_, i) => this.createCard(i, previews));
     this.selectCard(0);
     this.bindArena();
+    byId('power-legend').append(...Object.values(POWER_UPS).map(createLegendEntry));
 
     for (const [mode, id] of Object.entries(MODE_BUTTONS) as [PlayMode, string][]) {
       onClick(id, () => {
@@ -68,6 +75,7 @@ export class LobbyView {
     });
     this.playButton.addEventListener('click', actions.start);
     lobby.onChange(this.render);
+    lan.onChange(this.render);
     this.render();
   }
 
@@ -91,6 +99,11 @@ export class LobbyView {
     for (const button of countButtons()) {
       button.classList.toggle('active', Number(button.dataset.n) === lobby.soloCount);
     }
+    // A guest hears only after joining which slot is theirs.
+    if (lan.mySlot !== this.mySlot) {
+      this.mySlot = lan.mySlot;
+      this.selectCard(this.mySlot);
+    }
     this.cards.forEach((card, i) => {
       this.renderCard(card, lobby.slots[i], i);
     });
@@ -107,11 +120,22 @@ export class LobbyView {
       lan.isInCharge,
     );
     showOption('opt-trail', rules.trails, lan.isInCharge);
+    showOption('opt-power', rules.powerUps, lan.isInCharge);
+    // Keeps its place, so the panel doesn't change height.
+    byId('power-legend').style.visibility = rules.powerUps === 'OFF' ? 'hidden' : '';
+    for (const button of lengthButtons()) {
+      button.classList.toggle('active', Number(button.dataset.target) === rules.target);
+      button.disabled = !lan.isInCharge;
+    }
+    const goal = `First to ${rules.target} points wins`;
+    setText(byId('length-hint'), rules.target ? goal : 'Play for as long as you like');
     setText(byId('tab-fighters-badge'), `${activeCount}P`);
     setText(byId('tab-arena-badge'), arena);
     setText(byId('mls-map'), arena);
-    const trails = rules.trails === 'INFINITE' ? 'Infinite' : 'Fading';
-    setText(byId('mls-sub'), `${activeCount}P · ${trails}`);
+    setText(
+      byId('mls-sub'),
+      `${activeCount}P · ${rules.target ? `To ${rules.target}` : 'Endless'}`,
+    );
     this.renderPlayButton(activeCount);
   };
 
@@ -127,13 +151,13 @@ export class LobbyView {
 
   private createCard(index: number, previews: FighterPreviews): Card {
     const root = fromTemplate('slot-template');
-    const pill = fromTemplate('roster-template');
+    const chip = fromTemplate('roster-template');
     const { css, hex } = PLAYER_COLORS[index];
     root.style.setProperty('--slot-color', css);
-    pill.style.setProperty('--rp-color', css);
-    byId('slots-grid').append(root);
-    byId('mobile-roster-bar').append(pill);
-    pill.addEventListener('click', () => {
+    chip.style.setProperty('--slot-color', css);
+    byId('hero').append(root);
+    byId('roster').append(chip);
+    find(chip, '.roster-pick').addEventListener('click', () => {
       this.selectCard(index);
     });
 
@@ -145,19 +169,27 @@ export class LobbyView {
     find(root, '.previous').addEventListener('click', change(-1));
     find(root, '.next').addEventListener('click', change(1));
     const role = find(root, '.role-pill');
-    role.addEventListener('click', () => {
-      if (this.lan.isInCharge) this.lobby.cycleRole(index);
-    });
+    const chipRole = find(chip, '.role-pill');
+    for (const button of [role, chipRole]) {
+      button.addEventListener('click', () => {
+        if (this.lan.isInCharge) this.lobby.cycleRole(index);
+      });
+    }
     const kick = find(root, '.kick-btn');
     kick.addEventListener('click', () => this.lan.host?.kick(index));
     previews.add(
+      index,
+      hex,
       find(root, '.char-preview-canvas', HTMLCanvasElement),
       find(root, '.preview-wrap'),
-      hex,
     );
+    previews.add(index, hex, find(chip, '.roster-canvas', HTMLCanvasElement));
     return {
       root,
-      pill,
+      chip,
+      chipRole,
+      chipName: find(chip, 'b'),
+      chipFighter: find(chip, 'small'),
       role,
       kick,
       name: find(root, '.slot-name'),
@@ -173,13 +205,16 @@ export class LobbyView {
     const label = `P${index + 1}`;
     const isMe = this.lobby.mode === 'LAN' && index === this.lan.mySlot;
     card.root.classList.toggle('disabled', empty);
-    card.pill.classList.toggle('is-off', empty);
-    setText(find(card.pill, '.rp-lbl'), role === 'AI' ? `B${index + 1}` : label);
+    card.chip.classList.toggle('disabled', empty);
+    setText(card.chipName, empty ? label : name);
     setText(card.name, name === label || name === `OPEN ${label}` ? label : `${label} · ${name}`);
 
-    card.role.className = `role-pill ${role.toLowerCase()}`;
-    setText(card.role, roleLabel(slot, isMe, this.lobby.mode));
+    for (const button of [card.role, card.chipRole]) {
+      button.className = `role-pill ${role.toLowerCase()}`;
+      setText(button, roleLabel(slot, isMe, this.lobby.mode));
+    }
     const fighter = FIGHTERS[slot.fighter];
+    setText(card.chipFighter, empty ? '' : fighter.name);
     setText(card.fighter, fighter.name);
     for (const bar of card.stats) {
       const stat = bar.dataset.stat as keyof Fighter['stats'];
@@ -195,7 +230,7 @@ export class LobbyView {
       case 'OPEN':
         return 'Waiting for a player';
       case 'OFF':
-        return this.lan.isInCharge ? 'Tap OFF to add a bot' : '';
+        return this.lan.isInCharge ? 'Tap + ADD to add a bot' : '';
       case 'AI':
         return 'Bot';
       case 'HUMAN':
@@ -215,9 +250,9 @@ export class LobbyView {
   }
 
   private selectCard(index: number): void {
-    this.cards.forEach(({ root, pill }, i) => {
-      root.classList.toggle('mobile-focused', i === index);
-      pill.classList.toggle('selected', i === index);
+    this.cards.forEach(({ root, chip }, i) => {
+      root.classList.toggle('focused', i === index);
+      chip.classList.toggle('selected', i === index);
     });
   }
 
@@ -236,6 +271,15 @@ export class LobbyView {
         lobby.update(() => (lobby.arena = arena));
       });
     }
+    for (const button of lengthButtons()) {
+      button.addEventListener('click', () => {
+        const target = TARGETS.find((length) => length === Number(button.dataset.target));
+        if (target === undefined) return;
+        lobby.update(({ rules }) => {
+          rules.target = target;
+        });
+      });
+    }
     const toggle = (id: string, change: (rules: Lobby['rules']) => void) => {
       onClick(id, () => {
         lobby.update(({ rules }) => {
@@ -252,11 +296,27 @@ export class LobbyView {
     toggle('opt-trail', (rules) => {
       rules.trails = rules.trails === 'INFINITE' ? 'FADING' : 'INFINITE';
     });
+    toggle('opt-power', (rules) => {
+      rules.powerUps = rules.powerUps === 'ON' ? 'OFF' : 'ON';
+    });
   }
+}
+
+function createLegendEntry({ name, hint, color }: PowerUpInfo): HTMLElement {
+  const entry = document.createElement('span');
+  const title = document.createElement('b');
+  title.textContent = name;
+  title.style.color = `#${color.toString(16).padStart(6, '0')}`;
+  entry.append(title, ` ${hint}`);
+  return entry;
 }
 
 function countButtons(): NodeListOf<HTMLButtonElement> {
   return document.querySelectorAll('#count-btns button, #mobile-count-btns button');
+}
+
+function lengthButtons(): NodeListOf<HTMLButtonElement> {
+  return document.querySelectorAll('#length-btns button');
 }
 
 function arenaButtons(): NodeListOf<HTMLButtonElement> {
@@ -277,9 +337,10 @@ function roleLabel({ role, ready }: Slot, isMe: boolean, mode: PlayMode): string
       if (ready) return 'READY ✓';
       return isMe ? 'YOU' : 'GUEST';
     case 'AI':
-      return 'AI BOT';
+      return 'BOT';
     case 'OPEN':
+      return 'OPEN';
     case 'OFF':
-      return role;
+      return '+ ADD';
   }
 }

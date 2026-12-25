@@ -55,7 +55,11 @@ export class Effects {
     new MeshBasicMaterial(),
     MAX_SPARKS,
   );
-  private readonly rings: { mesh: Mesh<RingGeometry, MeshBasicMaterial>; life: number }[];
+  private readonly rings: {
+    mesh: Mesh<RingGeometry, MeshBasicMaterial>;
+    life: number;
+    size: number;
+  }[];
 
   constructor() {
     this.sparkMesh.frustumCulled = false;
@@ -72,7 +76,7 @@ export class Effects {
       });
       const mesh = new Mesh(shape, material);
       mesh.visible = false;
-      return { mesh, life: 0 };
+      return { mesh, life: 0, size: 1 };
     });
     this.object.add(this.sparkMesh, ...this.rings.map(({ mesh }) => mesh));
   }
@@ -98,10 +102,11 @@ export class Effects {
     }
   }
 
-  ring(pos: Vector3, up: Vector3, color: number): void {
+  ring(pos: Vector3, up: Vector3, color: number, size = 1): void {
     const free = this.rings.find((ring) => ring.life <= 0);
     if (!free) return;
     free.life = RING_SECONDS;
+    free.size = size;
     free.mesh.visible = true;
     free.mesh.material.color.set(color);
     free.mesh.position.copy(pos).addScaledVector(up, 0.05);
@@ -131,7 +136,7 @@ export class Effects {
       ring.life -= dt;
       ring.mesh.visible = ring.life > 0;
       const progress = 1 - ring.life / RING_SECONDS;
-      ring.mesh.scale.setScalar(0.5 + progress * 2.5);
+      ring.mesh.scale.setScalar((0.5 + progress * 2.5) * ring.size);
       ring.mesh.material.opacity = (1 - progress) * 0.75;
     }
   }

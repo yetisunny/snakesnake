@@ -1,10 +1,11 @@
 import { isArenaKey } from '../config/arenas';
 import { FIGHTERS } from '../config/fighters';
 import { MAX_PLAYERS } from '../config/players';
+import { MAX_ITEMS } from '../config/powerUps';
 import type { LobbySnapshot, Slot } from '../lobby/lobby';
-import type { MatchEvent } from '../sim/match';
+import type { ItemSetup, MatchEvent } from '../sim/match';
 import type { RiderInput, RiderState } from '../sim/rider';
-import type { EntrantSetup, RoundSetup, Rules } from '../sim/rules';
+import { TARGETS, type EntrantSetup, type RoundSetup, type Rules } from '../sim/rules';
 import type { TrailPoint } from '../sim/trail';
 import {
   isBoolean,
@@ -20,7 +21,7 @@ import {
 } from './checks';
 
 /** Raise this whenever a message changes, so that old and new pages don't try to play together. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export type RejectReason = 'full' | 'version' | 'kicked' | 'closed' | 'replaced';
 
@@ -41,6 +42,7 @@ export interface Snapshot {
 export interface Resume {
   clock: number;
   alive: number[];
+  items: ItemSetup[];
 }
 
 type Heartbeat = { t: 'ping'; at: number } | { t: 'pong'; at: number };
@@ -66,7 +68,7 @@ export type HostMessage =
   | Heartbeat;
 
 /** Numbers in a packed rider before the capture cooldowns, of which there is one per planet. */
-const RIDER_FIELDS = 19;
+const RIDER_FIELDS = 20;
 
 const isSlot = isIndex(MAX_PLAYERS);
 const isFighter = isIndex(FIGHTERS.length);
@@ -75,6 +77,17 @@ const isRules = isObject<Rules>({
   ownTrail: isOneOf('FATAL', 'SAFE'),
   fuel: isOneOf('RECHARGE', 'FINITE'),
   trails: isOneOf('INFINITE', 'FADING'),
+  powerUps: isOneOf('ON', 'OFF'),
+  target: isOneOf(...TARGETS),
+});
+
+const isPowerUp = isOneOf('BOOST');
+
+const isItem = isObject<ItemSetup>({
+  id: isNumber,
+  power: isPowerUp,
+  pos: (v): v is ItemSetup['pos'] => isListOf(isNumber, 3)(v) && v.length === 3,
+  until: isNumber,
 });
 
 const isSlots = isListOf(
@@ -124,6 +137,8 @@ const isSharedEvent = isTagged<'kind', SharedEvent>('kind', {
   land: { slot: isSlot },
   capture: { slot: isSlot },
   callout: { slot: isSlot, text: isString, under: isBoolean },
+  spawn: { item: isItem },
+  pickup: { slot: isSlot, id: isNumber, power: isPowerUp },
   crash: { slot: isSlot, by: isNullOr(isSlot), text: isString },
   finish: { winner: isNullOr(isSlot), text: isString },
 });
@@ -143,7 +158,13 @@ const isHostMessage = isTagged<'t', HostMessage>('t', {
   lobby: { lobby: isLobby },
   start: {
     setup: isSetup,
-    resume: isNullOr(isObject<Resume>({ clock: isNumber, alive: isListOf(isSlot, MAX_PLAYERS) })),
+    resume: isNullOr(
+      isObject<Resume>({
+        clock: isNumber,
+        alive: isListOf(isSlot, MAX_PLAYERS),
+        items: isListOf(isItem, MAX_ITEMS),
+      }),
+    ),
   },
   snapshot: { snapshot: isSnapshot },
   trail: { round: isNumber, points: isListOf(isNumber, 4096) },
@@ -213,6 +234,7 @@ export function packRider(slot: number, rider: RiderState): number[] {
     ...rider.forward.toArray().map((n) => round(n, 5)),
     round(rider.airTime, 3),
     round(rider.groundTime, 3),
+    round(rider.boost, 2),
     ...rider.captureCooldown.map((n) => round(n, 2)),
   ];
 }
@@ -233,6 +255,7 @@ export function unpackRider(packed: readonly number[], rider: RiderState): void 
   rider.forward.fromArray(packed, 14);
   rider.airTime = packed[17];
   rider.groundTime = packed[18];
+  rider.boost = packed[19];
   cooldowns.forEach((cooldown, i) => (rider.captureCooldown[i] = cooldown));
 }
 

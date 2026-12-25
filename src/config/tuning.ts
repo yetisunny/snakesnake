@@ -4,7 +4,12 @@ export const TICK = 1 / 60;
 /** Longest slice of real time one frame may simulate, so a stall doesn't fast-forward the match. */
 export const MAX_FRAME = 0.1;
 
-export const COUNTDOWN_SECONDS = 2.4;
+/** The countdown starts at this number. */
+export const COUNT_FROM = 3;
+/** Every number is shown equally long. Must fit the animation of .count in motion.css. */
+export const COUNT_SECONDS = 0.6;
+/** Before the first number, so that a slow first frame doesn't cut it short. */
+export const COUNT_LEAD_SECONDS = 0.2;
 /** Nobody can crash during the first moments of a round. */
 export const GRACE_SECONDS = 0.8;
 export const HIT_STOP_SECONDS = 0.065;

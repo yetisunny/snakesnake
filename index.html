@@ -80,7 +80,12 @@
         >
           <span id="hud-gfx-label">HQ</span>
         </button>
-        <button id="btn-restart" class="hud-btn" title="Next Round (R)" aria-label="Restart Round">
+        <button
+          id="btn-restart"
+          class="hud-btn"
+          title="Skip to the next round (R)"
+          aria-label="Skip to the next round"
+        >
           <svg
             class="ico"
             viewBox="0 0 24 24"
@@ -189,7 +194,13 @@
         >Drag to turn · Scroll or pinch to zoom · Press <span class="kbd">V</span> to go back</span
       >
     </div>
-    <div id="countdown"><div id="countdown-num">3</div></div>
+    <!-- Power-ups at work on the player of this device -->
+    <div id="power-status" role="status">
+      <div id="status-boost" class="power-chip boost" hidden>
+        BOOST <span class="power-bar"><i></i></span>
+      </div>
+    </div>
+    <div id="countdown"></div>
     <div id="match-notice" role="status" hidden></div>
 
     <!-- Full-screen gesture hud (swipe + tap/hold) -->
@@ -388,7 +399,8 @@
                 <path d="M8.53 16.11a6 6 0 016.95 0" />
                 <line x1="12" y1="20" x2="12.01" y2="20" />
               </svg>
-              <span class="mode-long">LAN (2–6P)</span><span class="mobile-only-inline">LAN</span>
+              <span class="mode-long">Online (2–6P)</span
+              ><span class="mobile-only-inline">Online</span>
             </button>
           </div>
 
@@ -409,7 +421,7 @@
           <!-- Mobile-only Sheet Tab Bar -->
           <div class="mobile-sheet-tabs" id="mobile-sheet-tabs" role="tablist">
             <button id="tab-lan" class="sheet-tab-btn hidden-tab" type="button" role="tab">
-              LAN Room
+              Room
             </button>
             <button id="tab-fighters" class="sheet-tab-btn active" type="button" role="tab">
               Fighters <span class="sheet-tab-pill" id="tab-fighters-badge">4P</span>
@@ -551,11 +563,11 @@
                 </div>
               </div>
 
-              <!-- Mobile-only 6-slot Roster Switcher Strip -->
-              <div class="mobile-roster-bar" id="mobile-roster-bar"></div>
-
-              <!-- 3x2 Player Slots Grid (Desktop) / Focused Hero Card (Mobile) -->
-              <div class="slots-grid" id="slots-grid"></div>
+              <!-- One big card for the chosen slot, and a small chip for each player -->
+              <div class="fighter-picker">
+                <div class="hero" id="hero"></div>
+                <div class="roster" id="roster"></div>
+              </div>
             </div>
 
             <!-- ARENA & RULES + DESKTOP LAUNCH FOOTER -->
@@ -574,7 +586,7 @@
                       >
                         <circle cx="12" cy="12" r="4.5" />
                       </svg>
-                      <div class="planet-meta"><strong>TINY</strong><span>R=18</span></div>
+                      <div class="planet-meta"><strong>TINY</strong><span>Smallest</span></div>
                     </button>
                     <button class="planet-btn active" data-arena="MEDIUM" type="button">
                       <svg
@@ -586,7 +598,7 @@
                       >
                         <circle cx="12" cy="12" r="6.5" />
                       </svg>
-                      <div class="planet-meta"><strong>MEDIUM</strong><span>R=28</span></div>
+                      <div class="planet-meta"><strong>MEDIUM</strong><span>Normal</span></div>
                     </button>
                     <button class="planet-btn" data-arena="LARGE" type="button">
                       <svg
@@ -598,7 +610,7 @@
                       >
                         <circle cx="12" cy="12" r="8.2" />
                       </svg>
-                      <div class="planet-meta"><strong>LARGE</strong><span>R=42</span></div>
+                      <div class="planet-meta"><strong>LARGE</strong><span>Roomy</span></div>
                     </button>
                     <button class="planet-btn" data-arena="GIANT" type="button">
                       <svg
@@ -611,7 +623,7 @@
                         <circle cx="12" cy="12" r="9.5" />
                         <ellipse cx="12" cy="12" rx="9.5" ry="3.2" />
                       </svg>
-                      <div class="planet-meta"><strong>GIANT</strong><span>R=56</span></div>
+                      <div class="planet-meta"><strong>GIANT</strong><span>Huge</span></div>
                     </button>
                     <button class="planet-btn multi" data-arena="BINARY" type="button">
                       <svg
@@ -673,10 +685,14 @@
                     <button class="opt-chip" id="opt-trail" type="button">
                       <span>Trails</span><b>INFINITE</b>
                     </button>
+                    <button class="opt-chip" id="opt-power" type="button">
+                      <span>Power-ups</span><b>ON</b>
+                    </button>
                     <button class="opt-chip" id="opt-gfx" type="button">
                       <span>Graphics</span><b>LOW-POLY+</b>
                     </button>
                   </div>
+                  <div id="power-legend" class="power-legend"></div>
                 </div>
               </div>
             </div>
@@ -684,6 +700,16 @@
 
           <!-- Pinned Launch Dock -->
           <div class="launch-dock">
+            <div class="length-picker" role="group" aria-labelledby="length-label">
+              <span class="section-label" id="length-label">Match length</span>
+              <div class="seg-group" id="length-btns">
+                <button class="seg-btn" data-target="15" type="button">Quick</button>
+                <button class="seg-btn" data-target="25" type="button">Normal</button>
+                <button class="seg-btn" data-target="50" type="button">Long</button>
+                <button class="seg-btn" data-target="0" type="button">Endless</button>
+              </div>
+              <span class="length-hint" id="length-hint"></span>
+            </div>
             <button
               id="mobile-launch-summary"
               class="mobile-launch-summary"
@@ -729,10 +755,12 @@
 
     <!-- End-of-round podium -->
     <div id="round-overlay" class="overlay hidden">
+      <div id="confetti" class="confetti" aria-hidden="true"></div>
       <div class="round-card">
         <div class="badge" id="round-badge">LAST ONE STANDING</div>
         <div id="round-title">P1 STRIDER WINS!</div>
         <div id="round-msg">Survived the orbital chaos!</div>
+        <div id="podium" class="podium" hidden></div>
         <h2 id="standings-title">Leaderboard</h2>
         <table class="podium-table" aria-labelledby="standings-title">
           <thead>
@@ -748,9 +776,10 @@
           <tbody id="podium-body"></tbody>
         </table>
         <p id="score-rules"></p>
+        <p id="round-wait" class="round-wait" hidden>Waiting for the host to go on…</p>
         <div class="round-btns">
           <button id="btn-next" class="play-btn" type="button">
-            NEXT ROUND <span class="kbd">R</span>
+            <span id="next-label">NEXT ROUND</span> <span class="kbd">R</span>
           </button>
           <button id="btn-to-lobby" class="sec-btn" type="button">
             BACK TO LOBBY <span class="kbd">ESC</span>
@@ -802,15 +831,15 @@
             </div>
             <div class="stat-list">
               <div class="stat-row">
-                <span>SPD</span>
+                <span>SPEED</span>
                 <div class="stat-track"><div class="stat-fill" data-stat="speed"></div></div>
               </div>
               <div class="stat-row">
-                <span>TRN</span>
+                <span>TURN</span>
                 <div class="stat-track"><div class="stat-fill" data-stat="turn"></div></div>
               </div>
               <div class="stat-row">
-                <span>JMP</span>
+                <span>JUMP</span>
                 <div class="stat-track"><div class="stat-fill" data-stat="jump"></div></div>
               </div>
               <div class="stat-row">
@@ -827,9 +856,14 @@
     </template>
 
     <template id="roster-template">
-      <button class="roster-pill" type="button">
-        <span class="rp-dot"></span><span class="rp-lbl"></span>
-      </button>
+      <div class="roster-chip">
+        <button class="roster-pick" type="button">
+          <span class="slot-dot"></span>
+          <canvas class="roster-canvas"></canvas>
+          <span class="roster-text"><b></b><small></small></span>
+        </button>
+        <button class="role-pill" type="button"></button>
+      </div>
     </template>
 
     <template id="hud-template">

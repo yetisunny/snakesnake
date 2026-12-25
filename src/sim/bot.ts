@@ -11,6 +11,8 @@ const LOOK_STEPS = 8;
 const LOOK_STEP_SECONDS = 0.09;
 /** Trails farther away than this don't influence a bot. */
 const SIGHT = 12;
+/** Bots go for power-ups within this distance, but only where the way there is as clear. */
+const ITEM_SIGHT = 22;
 /** Clearance, in units, below which a bot jumps or fires its jetpack. */
 const DANGER = 1.6;
 /** Bots decide 20 times a second, which keeps long matches cheap for the host. */
@@ -21,6 +23,7 @@ const forward = new Vector3();
 const right = new Vector3();
 const probe = new Vector3();
 const previousUp = new Vector3();
+const goal = new Vector3();
 
 /** Looks a short way ahead along five steering options and takes the one with the most room. */
 export class BotController implements Controller {
@@ -46,22 +49,27 @@ export class BotController implements Controller {
 
 function decide(bot: Entrant, match: LocalMatch): RiderInput {
   const obstacles = nearbyTrail(bot, match);
+  const item = nearbyItem(bot, match);
   let steer = 0;
   let bestScore = -Infinity;
+  let bestClearance = 0;
   let lowWallAhead = false;
 
   for (const option of STEER_OPTIONS) {
     const { clearance, lowWall } = lookAhead(bot, match, option, obstacles);
     if (option === 0) lowWallAhead = lowWall;
-    const score = clearance + (1 - Math.abs(option)) * 0.16 + (Math.random() - 0.5) * 0.08;
+    // `probe` is now at the end of this option's path.
+    const lure = item ? 1.5 - probe.distanceTo(item) / ITEM_SIGHT : 0;
+    const score = lure + clearance + (1 - Math.abs(option)) * 0.16 + (Math.random() - 0.5) * 0.08;
     if (score > bestScore) {
       bestScore = score;
+      bestClearance = clearance;
       steer = option;
     }
   }
 
   const { grounded, fuel, altitude } = bot.state;
-  const inDanger = bestScore < DANGER;
+  const inDanger = bestClearance < DANGER;
   const hopping = match.arena.planets.length > 1 && altitude < 10 && Math.random() < 0.03;
   return {
     steer,
@@ -69,6 +77,18 @@ function decide(bot: Entrant, match: LocalMatch): RiderInput {
     jumpPressed: grounded && (lowWallAhead || inDanger),
     jetHeld: !grounded && fuel > 15 && (inDanger || hopping),
   };
+}
+
+function nearbyItem(bot: Entrant, match: LocalMatch): Vector3 | null {
+  let best = ITEM_SIGHT;
+  let found: Vector3 | null = null;
+  for (const { pos } of match.items.values()) {
+    const distance = probe.fromArray(pos).distanceTo(bot.state.pos);
+    if (distance >= best) continue;
+    best = distance;
+    found = goal.copy(probe);
+  }
+  return found;
 }
 
 function nearbyTrail(bot: Entrant, match: LocalMatch): TrailPoint[] {

@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import type { Fighter } from '../config/fighters';
+import { BOOST_SPEED } from '../config/powerUps';
 import {
   CAPTURE_FUEL,
   CAPTURE_FUEL_COOLDOWN,
@@ -47,6 +48,8 @@ export class RiderState {
   /** Jump was pressed again in the air, which fires the jetpack without a delay. */
   jetPrimed = false;
   steer = 0;
+  /** Seconds of extra speed left. */
+  boost = 0;
   /** Seconds until each planet gives fuel for a capture again. */
   readonly captureCooldown: number[] = [];
 
@@ -65,6 +68,7 @@ export class RiderState {
     this.thrusting = false;
     this.jetPrimed = false;
     this.steer = 0;
+    this.boost = 0;
     this.captureCooldown.length = 0;
     for (let i = 0; i < planetCount; i++) this.captureCooldown.push(0);
   }
@@ -89,6 +93,7 @@ export function stepRider(
 ): void {
   const { fighter } = world;
   rider.steer = input.steer;
+  rider.boost = Math.max(0, rider.boost - dt);
   for (let i = 0; i < rider.captureCooldown.length; i++) {
     rider.captureCooldown[i] = Math.max(0, rider.captureCooldown[i] - dt);
   }
@@ -112,6 +117,10 @@ export function stepRider(
   else fly(rider, thrusting, dt, world, onEvent);
 }
 
+function speedOf(rider: RiderState, fighter: Fighter): number {
+  return fighter.runSpeed * (rider.boost > 0 ? BOOST_SPEED : 1);
+}
+
 function leaveGround(rider: RiderState, fighter: Fighter, upwardSpeed: number): void {
   rider.grounded = false;
   rider.airTime = 0;
@@ -119,7 +128,7 @@ function leaveGround(rider: RiderState, fighter: Fighter, upwardSpeed: number): 
   rider.jetPrimed = false;
   rider.vel
     .copy(rider.forward)
-    .multiplyScalar(fighter.runSpeed)
+    .multiplyScalar(speedOf(rider, fighter))
     .addScaledVector(rider.up, upwardSpeed);
 }
 
@@ -133,7 +142,8 @@ const scratch = new Vector3();
 /** Moves along the great circle ahead of the rider. */
 function run(rider: RiderState, dt: number, { arena, fighter, fuelRule }: RiderWorld): void {
   const planet = arena.planets[rider.planet];
-  const angle = (fighter.runSpeed * dt) / planet.radius;
+  const speed = speedOf(rider, fighter);
+  const angle = (speed * dt) / planet.radius;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   scratch.copy(rider.up);
@@ -142,7 +152,7 @@ function run(rider: RiderState, dt: number, { arena, fighter, fuelRule }: RiderW
   orthonormalize(rider.up, rider.forward, rider.right);
 
   rider.pos.copy(planet.center).addScaledVector(rider.up, planet.radius);
-  rider.vel.copy(rider.forward).multiplyScalar(fighter.runSpeed);
+  rider.vel.copy(rider.forward).multiplyScalar(speed);
   rider.altitude = 0;
   rider.thrusting = false;
   rider.groundTime += dt;
@@ -167,7 +177,7 @@ function fly(
   // Steering in the air bends the sideways velocity towards where the rider is facing.
   const climb = rider.vel.dot(rider.up);
   tangent.copy(rider.vel).addScaledVector(rider.up, -climb);
-  wanted.copy(rider.forward).multiplyScalar(fighter.runSpeed);
+  wanted.copy(rider.forward).multiplyScalar(speedOf(rider, fighter));
   rider.vel.copy(tangent.lerp(wanted, Math.min(1, dt * 4.2))).addScaledVector(rider.up, climb);
 
   // Every planet pulls, weaker with the square of the distance.
@@ -236,7 +246,7 @@ function land(rider: RiderState, planet: Planet, fighter: Fighter): void {
   tangent.copy(rider.vel).addScaledVector(rider.up, -rider.vel.dot(rider.up));
   if (tangent.lengthSq() > 0.25) rider.forward.copy(tangent);
   orthonormalize(rider.up, rider.forward, rider.right);
-  rider.vel.copy(rider.forward).multiplyScalar(fighter.runSpeed);
+  rider.vel.copy(rider.forward).multiplyScalar(speedOf(rider, fighter));
   rider.grounded = true;
   rider.thrusting = false;
   rider.airTime = 0;

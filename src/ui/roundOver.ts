@@ -1,12 +1,18 @@
 import { PLAYER_COLORS } from '../config/players';
 import type { Slot } from '../lobby/lobby';
-import { POINTS, standings } from '../lobby/scores';
+import { champion, POINTS, standings, type Standing } from '../lobby/scores';
 import type { Match } from '../sim/match';
-import { byId } from './dom';
+import { byId, find, setText } from './dom';
+import { StandingsReveal, type StandingRow } from './standingsReveal';
+
+const CONFETTI = { HIGH: 44, LOW: 14 };
 
 /** The result of a round, with the leaderboard so far. */
 export class RoundOver {
   private readonly overlay = byId('round-overlay');
+  private readonly confetti = byId('confetti');
+  private readonly table = byId('podium-body');
+  private readonly reveal = new StandingsReveal(this.table);
 
   constructor() {
     byId('score-rules').textContent =
@@ -23,34 +29,90 @@ export class RoundOver {
     title.style.color = winner ? PLAYER_COLORS[winner.slot].css : '';
     byId('round-msg').textContent = text;
     byId('btn-next').hidden = !canContinue;
+    byId('round-wait').hidden = canContinue;
 
-    const { round } = match.setup;
-    byId('standings-title').textContent = `Leaderboard after round ${round}`;
+    const { round, rules } = match.setup;
+    const goal = rules.target ? ` · first to ${rules.target}` : '';
+    byId('standings-title').textContent = `Leaderboard after round ${round}${goal}`;
     const playing = match.entrants.map(({ slot }) => slot);
-    byId('podium-body').replaceChildren(
+    const best = champion(slots, playing, rules.target);
+    setText(byId('next-label'), best === null ? 'NEXT ROUND' : 'REMATCH');
+    this.showPodium(match, best === null ? [] : standings(slots, playing).slice(0, 3));
+    if (best !== null) {
+      byId('round-badge').textContent = 'MATCH WINNER';
+      title.textContent = `${match.entrant(best)?.name ?? ''} WINS THE MATCH!`;
+      title.style.color = PLAYER_COLORS[best].css;
+    }
+    const rows: StandingRow[] = [];
+    this.table.replaceChildren(
       ...standings(slots, playing).map(({ slot, rank, climbed }) => {
         const row = document.createElement('tr');
         const { wins, kos, points, roundPoints } = slots[slot];
         row.classList.toggle('leader', rank === 1);
-        row.insertCell().append(String(rank), movement(round > 1 ? climbed : 0));
+        const place = document.createElement('span');
+        place.textContent = String(rank);
+        row.insertCell().append(place, movement(round > 1 ? climbed : 0));
         const entrant = match.entrant(slot);
         const player = row.insertCell();
         const fighter = document.createElement('small');
         fighter.textContent = entrant?.fighter.name ?? '';
         player.append(entrant?.name ?? '', fighter);
         player.style.color = PLAYER_COLORS[slot].css;
-        for (const cell of [wins, kos, `+${roundPoints}`, points]) {
+        for (const cell of [wins, kos, `+${roundPoints}`]) {
           row.insertCell().textContent = String(cell);
         }
+        const total = row.insertCell();
+        total.textContent = String(points);
+        rows.push({
+          element: row,
+          rank: place,
+          points: total,
+          ranks: [rank + climbed, rank],
+          totals: [points - roundPoints, points],
+        });
         return row;
       }),
     );
+    this.confetti.replaceChildren(...(best === null ? [] : createConfetti()));
+    find(this.overlay, '.round-card').classList.toggle('match-won', best !== null);
     this.overlay.classList.remove('hidden');
+    this.reveal.play(rows);
+  }
+
+  private showPodium(match: Match, best: readonly Standing[]): void {
+    const podium = byId('podium');
+    podium.hidden = best.length === 0;
+    podium.replaceChildren(
+      ...best.map(({ slot, rank }) => {
+        const step = document.createElement('div');
+        step.className = `podium-step place-${rank}`;
+        step.style.setProperty('--step-color', PLAYER_COLORS[slot].css);
+        const name = document.createElement('span');
+        name.textContent = match.entrant(slot)?.name ?? '';
+        const place = document.createElement('b');
+        place.textContent = String(rank);
+        step.append(name, place);
+        return step;
+      }),
+    );
   }
 
   hide(): void {
     this.overlay.classList.add('hidden');
+    this.confetti.replaceChildren();
+    this.reveal.stop();
   }
+}
+
+function createConfetti(): HTMLElement[] {
+  const count = document.body.dataset.graphics === 'LOW' ? CONFETTI.LOW : CONFETTI.HIGH;
+  return Array.from({ length: count }, (_, i) => {
+    const piece = document.createElement('i');
+    piece.style.setProperty('--x', String(Math.random()));
+    piece.style.setProperty('--y', String(Math.random()));
+    piece.style.setProperty('--color', PLAYER_COLORS[i % PLAYER_COLORS.length].css);
+    return piece;
+  });
 }
 
 function movement(climbed: number): HTMLElement {

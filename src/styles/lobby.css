@@ -9,8 +9,8 @@
   padding: max(14px, var(--sat)) max(14px, var(--sar)) max(14px, var(--sab)) max(14px, var(--sal));
   background: radial-gradient(
     circle at 50% 42%,
-    rgba(7, 11, 20, 0.06) 0%,
-    rgba(7, 11, 20, 0.54) 100%
+    rgba(13, 10, 36, 0.06) 0%,
+    rgba(13, 10, 36, 0.54) 100%
   );
   overflow-y: auto;
   transition:
@@ -75,10 +75,10 @@
 }
 
 .brand-title {
-  font-size: 1.24rem;
-  font-weight: 900;
-  letter-spacing: 0.06em;
-  color: var(--text);
+  font-size: 1.9rem;
+  letter-spacing: 0.03em;
+  color: var(--fun);
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
   line-height: 1.1;
 }
 
@@ -103,7 +103,7 @@
 .seg-group {
   display: inline-flex;
   align-items: center;
-  background: rgba(6, 10, 19, 0.62);
+  background: rgba(12, 9, 34, 0.62);
   border: 1px solid var(--border);
   border-radius: 11px;
   padding: 3px;
@@ -120,9 +120,8 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
-  font-size: 0.76rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-size: 0.86rem;
+  letter-spacing: 0.03em;
   cursor: pointer;
   transition:
     background 0.15s ease,
@@ -136,15 +135,9 @@
 }
 
 .seg-btn.active {
-  background: rgba(255, 255, 255, 0.11);
-  border-color: rgba(255, 255, 255, 0.14);
-  color: var(--text);
-}
-
-.seg-btn.lan-btn.active {
-  background: var(--accent-soft);
-  border-color: rgba(56, 189, 248, 0.36);
-  color: #e0f2fe;
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--ink);
 }
 
 .count-bar {
@@ -163,7 +156,6 @@
 
 /* Mobile-only helpers (hidden on desktop) */
 .mobile-sheet-tabs,
-.mobile-roster-bar,
 .mobile-count-row,
 .mobile-launch-summary,
 .mobile-only-inline {

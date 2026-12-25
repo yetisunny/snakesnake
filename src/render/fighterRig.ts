@@ -28,6 +28,8 @@ interface Part {
   scale?: Triple;
   /** Adds the same part on the left side. `at` is the right one. */
   mirrored?: boolean;
+  /** Turns along when the fighter looks around. */
+  head?: boolean;
 }
 
 /** A pair of arms or legs, swinging from `at` and its mirror image. */
@@ -56,8 +58,8 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
     parts: [
       { shape: box(0.46, 0.58, 0.3), paint: 'white', at: [0, 0.88, 0] },
       { shape: box(0.49, 0.15, 0.32), paint: 'accent', at: [0, 0.92, 0] },
-      { shape: new OctahedronGeometry(0.24, 1), paint: 'white', at: [0, 1.4, 0] },
-      { shape: box(0.3, 0.11, 0.14), paint: 'glow', at: [0, 1.41, -0.17] },
+      { shape: new OctahedronGeometry(0.24, 1), paint: 'white', at: [0, 1.4, 0], head: true },
+      { shape: box(0.3, 0.11, 0.14), paint: 'glow', at: [0, 1.41, -0.17], head: true },
       { shape: box(0.38, 0.4, 0.16), paint: 'dark', at: [0, 0.9, 0.22] },
       { shape: tube(0.06, 0.08, 0.2, 6), paint: 'dark', at: [0.12, 0.68, 0.24], mirrored: true },
     ],
@@ -73,7 +75,7 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
         at: [0, 0.82, -0.05],
         turn: [-Math.PI / 2, 0, Math.PI / 4],
       },
-      { shape: box(0.26, 0.16, 0.36), paint: 'glow', at: [0, 1.04, -0.1] },
+      { shape: box(0.26, 0.16, 0.36), paint: 'glow', at: [0, 1.04, -0.1], head: true },
       {
         shape: box(0.06, 0.28, 0.46),
         paint: 'accent',
@@ -102,6 +104,7 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
         at: [0.14, 1.36, 0.04],
         turn: [-0.2, 0, -0.18],
         mirrored: true,
+        head: true,
       },
       { shape: box(0.28, 0.28, 0.16), paint: 'dark', at: [0, 0.84, 0.3] },
     ],
@@ -113,8 +116,8 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
     parts: [
       { shape: box(0.68, 0.66, 0.44), paint: 'dark', at: [0, 0.92, 0] },
       { shape: box(0.56, 0.28, 0.48), paint: 'accent', at: [0, 0.98, 0] },
-      { shape: box(0.34, 0.28, 0.32), paint: 'white', at: [0, 1.4, 0] },
-      { shape: box(0.26, 0.09, 0.1), paint: 'glow', at: [0, 1.41, -0.14] },
+      { shape: box(0.34, 0.28, 0.32), paint: 'white', at: [0, 1.4, 0], head: true },
+      { shape: box(0.26, 0.09, 0.1), paint: 'glow', at: [0, 1.41, -0.14], head: true },
       { shape: tube(0.14, 0.14, 0.68, 7), paint: 'white', at: [0.2, 0.96, 0.32], mirrored: true },
       { shape: tube(0.15, 0.15, 0.14, 7), paint: 'accent', at: [0.2, 0.96, 0.32], mirrored: true },
     ],
@@ -130,8 +133,14 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
         at: [0, 0.9, 0],
         scale: [0.9, 1.3, 0.75],
       },
-      { shape: cone(0.22, 0.42, 4), paint: 'white', at: [0, 1.38, -0.04], turn: [-0.35, 0, 0] },
-      { shape: box(0.28, 0.08, 0.14), paint: 'glow', at: [0, 1.36, -0.16] },
+      {
+        shape: cone(0.22, 0.42, 4),
+        paint: 'white',
+        at: [0, 1.38, -0.04],
+        turn: [-0.35, 0, 0],
+        head: true,
+      },
+      { shape: box(0.28, 0.08, 0.14), paint: 'glow', at: [0, 1.36, -0.16], head: true },
       {
         shape: box(0.05, 0.58, 0.2),
         paint: 'accent',
@@ -147,8 +156,8 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
   astro: {
     parts: [
       { shape: tube(0.26, 0.24, 0.56, 7), paint: 'white', at: [0, 0.86, 0] },
-      { shape: new IcosahedronGeometry(0.28, 1), paint: 'white', at: [0, 1.38, 0] },
-      { shape: new IcosahedronGeometry(0.22, 1), paint: 'glow', at: [0, 1.38, -0.12] },
+      { shape: new IcosahedronGeometry(0.28, 1), paint: 'white', at: [0, 1.38, 0], head: true },
+      { shape: new IcosahedronGeometry(0.22, 1), paint: 'glow', at: [0, 1.38, -0.12], head: true },
       { shape: box(1.18, 0.06, 0.34), paint: 'accent', at: [0, 1.02, 0.24] },
       { shape: box(0.34, 0.42, 0.2), paint: 'dark', at: [0, 0.92, 0.24] },
     ],
@@ -158,16 +167,27 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
   },
 };
 
+/** Height of the neck. */
+const NECK = 1.18;
 const FLAME = cone(0.08, 0.52, 6).rotateX(Math.PI);
 
 type Pair<T> = [left: T, right: T];
+
+/** An arm or leg: `joint` is the shoulder or hip, `middle` the elbow or knee. */
+export interface Limb {
+  joint: Group;
+  middle: Group;
+}
 
 export interface FighterRig {
   root: Group;
   /** Holds the body, so it can lean and squash without moving the rider. */
   body: Group;
-  legs: Pair<Group>;
-  arms: Pair<Group>;
+  head: Group;
+  /** Visors, which can blink. */
+  eyes: Mesh[];
+  legs: Pair<Limb>;
+  arms: Pair<Limb>;
   flames: Mesh[];
   dispose: () => void;
 }
@@ -189,30 +209,56 @@ export function buildFighterRig(id: FighterId, color: number): FighterRig {
   const { parts, legs, arms, flames } = BLUEPRINTS[id];
   const root = new Group();
   const body = new Group();
+  const head = new Group();
+  head.position.y = NECK;
+  const eyes: Mesh[] = [];
+  body.add(head);
   root.add(body);
 
-  for (const { shape, paint, at, turn = NO_TURN, scale = FULL_SIZE, mirrored } of parts) {
+  for (const {
+    shape,
+    paint,
+    at,
+    turn = NO_TURN,
+    scale = FULL_SIZE,
+    mirrored,
+    head: onHead,
+  } of parts) {
     for (const side of mirrored ? [1, -1] : [1]) {
       const mesh = new Mesh(shape, paints[paint]);
-      mesh.position.set(at[0] * side, at[1], at[2]);
+      mesh.position.set(at[0] * side, at[1] - (onHead ? NECK : 0), at[2]);
       mesh.rotation.set(turn[0], turn[1] * side, turn[2] * side);
       mesh.scale.set(...scale);
-      body.add(mesh);
+      (onHead ? head : body).add(mesh);
+      if (paint === 'glow' && shape instanceof BoxGeometry) eyes.push(mesh);
     }
   }
 
   const limbShapes: BufferGeometry[] = [];
-  const addLimbs = ({ radius, length, paint, at }: Limbs): Pair<Group> => {
-    const shape = tube(radius, radius * 0.8, length, 6);
-    limbShapes.push(shape);
-    const limb = (side: number) => {
+  const addLimbs = ({ radius, length, paint, at }: Limbs, end: 'foot' | 'hand'): Pair<Limb> => {
+    const half = length / 2;
+    const upper = tube(radius, radius * 0.9, half, 6);
+    const lower = tube(radius * 0.9, radius * 0.75, half, 6);
+    const tip =
+      end === 'foot'
+        ? box(radius * 2.1, radius * 1.1, radius * 3.4).translate(0, 0, -radius * 0.8)
+        : new OctahedronGeometry(radius * 1.35);
+    limbShapes.push(upper, lower, tip);
+    const limb = (side: number): Limb => {
       const joint = new Group();
-      const mesh = new Mesh(shape, paints[paint]);
-      mesh.position.y = -length / 2;
-      joint.add(mesh);
+      const middle = new Group();
+      const thigh = new Mesh(upper, paints[paint]);
+      const shin = new Mesh(lower, paints[paint]);
+      const tipMesh = new Mesh(tip, paints[end === 'foot' ? 'accent' : 'white']);
+      thigh.position.y = -half / 2;
+      shin.position.y = -half / 2;
+      tipMesh.position.y = -half;
+      middle.position.y = -half;
+      middle.add(shin, tipMesh);
+      joint.add(thigh, middle);
       joint.position.set(at[0] * side, at[1], at[2]);
       body.add(joint);
-      return joint;
+      return { joint, middle };
     };
     return [limb(-1), limb(1)];
   };
@@ -220,8 +266,10 @@ export function buildFighterRig(id: FighterId, color: number): FighterRig {
   return {
     root,
     body,
-    legs: addLimbs(legs),
-    arms: addLimbs(arms),
+    head,
+    eyes,
+    legs: addLimbs(legs, 'foot'),
+    arms: addLimbs(arms, 'hand'),
     flames: (flames.mirrored ? [1, -1] : [1]).map((side) => {
       const flame = new Mesh(FLAME, fire);
       flame.position.set(flames.at[0] * side, flames.at[1], flames.at[2]);

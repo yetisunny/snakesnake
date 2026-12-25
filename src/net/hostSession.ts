@@ -222,8 +222,9 @@ export class HostSession {
       this.send(seat, { t: 'start', setup: match.setup, resume: null });
     } else if (match?.phase === 'PLAYING') {
       const { setup, clock, entrants, survivors } = match;
+      const items = [...match.items.values()];
       const alive = survivors.map(({ slot }) => slot);
-      this.send(seat, { t: 'start', setup, resume: { clock, alive } });
+      this.send(seat, { t: 'start', setup, resume: { clock, alive, items } });
       // Points still waiting in `trailPoints` go to everyone later, so leave them out here.
       const waiting = countBySlot(this.trailPoints);
       const history = entrants.flatMap(({ slot, trail }) =>

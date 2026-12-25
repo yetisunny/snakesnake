@@ -47,8 +47,8 @@
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  border-radius: 11px;
-  border: 1px solid var(--border);
+  border-radius: 13px;
+  border: 2px solid var(--border);
   background: rgba(255, 255, 255, 0.035);
   color: var(--text-2);
   cursor: pointer;
@@ -71,7 +71,7 @@
 
 .planet-btn.active {
   background: var(--accent-soft);
-  border-color: rgba(56, 189, 248, 0.52);
+  border-color: var(--accent);
   color: var(--text);
 }
 
@@ -91,9 +91,8 @@
 }
 .planet-btn strong {
   display: block;
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
+  font-size: 0.86rem;
+  letter-spacing: 0.03em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -118,17 +117,22 @@
   gap: 10px;
 }
 
+/* Equal widths, so nothing moves when a value gets longer or shorter. */
 .opt-chips {
-  display: flex;
-  flex-wrap: wrap;
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 7px;
 }
 
 .opt-chip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
-  height: 36px;
+  min-width: 0;
+  height: 40px;
+  white-space: nowrap;
   padding: 0 11px;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -155,75 +159,101 @@
 .launch-dock {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 10px 18px;
+}
+.length-picker {
+  display: flex;
+  align-items: center;
   gap: 10px;
 }
-
-@media (min-width: 960px) {
-  .lobby-footer {
-    padding-bottom: 14px;
-  }
-  .launch-dock {
-    margin-top: -64px;
-    padding: 0 16px 10px 0;
-    position: relative;
-    z-index: 2;
-    pointer-events: none;
-  }
-  .launch-dock > * {
-    pointer-events: auto;
-  }
+.length-hint {
+  font-size: 0.76rem;
+  color: var(--text-2);
+}
+.length-picker .seg-btn:disabled {
+  cursor: default;
 }
 
 .play-btn {
-  height: 44px;
-  padding: 0 26px;
-  border-radius: 12px;
+  height: 50px;
+  padding: 0 30px;
+  border-radius: 16px;
   border: none;
-  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
-  color: #04131c;
-  font-size: 0.86rem;
-  font-weight: 900;
-  letter-spacing: 0.06em;
+  background: var(--fun);
+  color: var(--ink);
+  font-size: 1.12rem;
+  letter-spacing: 0.04em;
   cursor: pointer;
   box-shadow:
-    0 8px 24px rgba(14, 165, 233, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  transition:
-    transform 0.1s ease,
-    filter 0.14s ease,
-    opacity 0.14s ease;
+    0 5px 0 var(--fun-edge),
+    0 12px 22px rgba(0, 0, 0, 0.35);
   white-space: nowrap;
 }
 .play-btn:hover:not(:disabled) {
-  filter: brightness(1.08);
+  background: #ffe06e;
 }
 .play-btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 var(--fun-edge);
 }
 .play-btn:disabled {
-  opacity: 0.38;
+  background: #3a3080;
+  color: var(--muted);
   cursor: not-allowed;
   box-shadow: none;
 }
 
 .sec-btn {
-  height: 44px;
-  padding: 0 18px;
-  border-radius: 12px;
-  border: 1px solid var(--border-strong);
-  background: rgba(255, 255, 255, 0.06);
+  height: 50px;
+  padding: 0 20px;
+  border-radius: 16px;
+  border: none;
+  background: #5a48c8;
   color: var(--text);
-  font-size: 0.82rem;
-  font-weight: 700;
+  font-size: 0.96rem;
+  letter-spacing: 0.03em;
   cursor: pointer;
-  transition:
-    background 0.14s ease,
-    transform 0.1s ease;
+  box-shadow: 0 5px 0 #392b8f;
 }
 .sec-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: #6a57dc;
 }
 .sec-btn:active {
-  transform: scale(0.98);
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 #392b8f;
+}
+
+.power-legend {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 16px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+/* Keeps the start button in reach when the lobby is taller than the window. */
+@media (min-width: 768px) {
+  .launch-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    padding: 12px 16px 16px;
+    border: 2px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--surface-strong);
+    box-shadow: var(--shadow-panel);
+  }
+}
+@media (min-width: 768px) and (max-width: 900px) {
+  .length-hint {
+    display: none;
+  }
+}
+
+.play-btn .kbd {
+  border-color: rgba(26, 17, 71, 0.4);
+  background: rgba(26, 17, 71, 0.14);
+  color: var(--ink);
 }

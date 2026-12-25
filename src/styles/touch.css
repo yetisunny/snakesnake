@@ -28,7 +28,7 @@
   gap: 12px;
   padding: 8px 14px;
   border-radius: 999px;
-  background: rgba(10, 15, 27, 0.78);
+  background: rgba(24, 18, 62, 0.78);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--border-strong);
@@ -103,7 +103,7 @@
   order: -1;
   padding: 4px 11px;
   border-radius: 999px;
-  background: rgba(7, 11, 20, 0.62);
+  background: rgba(13, 10, 36, 0.62);
   border: 1px solid var(--border);
   font-size: 0.7rem;
   font-weight: 600;
@@ -195,7 +195,7 @@
   width: 158px;
   height: 82px;
   border-radius: 999px;
-  background: rgba(12, 18, 31, 0.72);
+  background: rgba(28, 22, 70, 0.72);
   border: 1.5px solid rgba(56, 189, 248, 0.34);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -259,7 +259,7 @@
   height: 72px;
   border-radius: 20px;
   border: 1.5px solid var(--border-strong);
-  background: rgba(12, 18, 31, 0.74);
+  background: rgba(28, 22, 70, 0.74);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   color: var(--text);
@@ -291,7 +291,7 @@
   position: relative;
   border-radius: 50%;
   border: 1.5px solid var(--border-strong);
-  background: rgba(12, 18, 31, 0.76);
+  background: rgba(28, 22, 70, 0.76);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   color: var(--text);

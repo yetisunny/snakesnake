@@ -70,6 +70,12 @@ export class Sound {
           { frequency: 95, seconds: 0.28, type: 'square', volume: 0.11, delay: 0.04, to: 30 },
         );
         break;
+      case 'pickup':
+        this.play(
+          { frequency: 520, seconds: 0.1, type: 'triangle', volume: 0.12, to: 780 },
+          { frequency: 780, seconds: 0.16, type: 'triangle', delay: 0.07, to: 1240 },
+        );
+        break;
       case 'over':
         this.play(
           { frequency: 523, seconds: 0.14, type: 'triangle', volume: 0.12, delay: 0.04 },
@@ -78,6 +84,7 @@ export class Sound {
         );
         break;
       case 'finish':
+      case 'spawn':
         break;
     }
   }

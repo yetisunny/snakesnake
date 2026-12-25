@@ -1,13 +1,24 @@
 import { PLAYER_COLORS } from '../config/players';
+import { BOOST_SECONDS, POWER_UPS } from '../config/powerUps';
 import type { Slot } from '../lobby/lobby';
-import type { Match, MatchEvent } from '../sim/match';
+import type { Entrant, Match, MatchEvent } from '../sim/match';
 import { byId, find, fromTemplate, setText } from './dom';
+import { pop } from './motion';
 
 const LOW_FUEL = 22;
 const MAX_NEWS = 4;
 const NEWS_MS = 4_200;
 const CALLOUT_MS = 750;
-const GO_MS = 350;
+/** Until the last of its animation in motion.css is over. */
+const GO_MS = 700;
+const COUNT_COLORS: Readonly<Record<string, string>> = {
+  '3': '#ff4d6d',
+  '2': '#fbbf24',
+  '1': '#38bdf8',
+  'GO!': '#4ade80',
+};
+/** For the explanation of a power-up, which takes longer to read. */
+const HINT_MS = 2_000;
 
 export type HintView = 'chase' | 'split' | 'orbit';
 
@@ -28,6 +39,7 @@ export class Hud {
   private readonly spectator = byId('spectator-bar');
   private readonly notice = byId('match-notice');
   private readonly hint = byId('bottom-hint');
+  private readonly boostChip = byId('status-boost');
   private readonly pills = new Map<number, Pill>();
   private calloutTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -48,20 +60,23 @@ export class Hud {
     }
     byId('round-counter').textContent = `R${setup.round}`;
     this.news.replaceChildren();
-    this.countdown.style.opacity = '0';
+    this.countdown.replaceChildren();
     this.bar.classList.remove('hidden');
     document.body.classList.add('in-game');
   }
 
   hide(): void {
     this.bar.classList.add('hidden');
-    this.countdown.style.opacity = '0';
+    this.countdown.replaceChildren();
+    this.boostChip.hidden = true;
     this.showSpectated(null);
     this.showNotice(null);
     document.body.classList.remove('in-game');
   }
 
-  update({ entrants, arena }: Match): void {
+  /** `me` is the only rider steered from this device, if there is just one. */
+  update({ entrants, arena }: Match, me: Entrant | undefined): void {
+    showTimeLeft(this.boostChip, me?.alive ? me.state.boost / BOOST_SECONDS : 0);
     for (const { slot, alive, state } of entrants) {
       const pill = this.pills.get(slot);
       if (!pill) continue;
@@ -76,25 +91,22 @@ export class Hud {
     }
   }
 
-  react(event: MatchEvent, slots: readonly Slot[]): void {
+  react(event: MatchEvent, slots: readonly Slot[], mySlots: readonly number[]): void {
     switch (event.kind) {
       case 'count':
         this.showCount(String(event.n));
         break;
       case 'go':
         this.showCount('GO!');
-        setTimeout(() => (this.countdown.style.opacity = '0'), GO_MS);
         break;
-      case 'callout': {
-        const { css } = PLAYER_COLORS[event.slot];
-        this.calloutBox.textContent = `${slots[event.slot].name} ${event.text}`;
-        this.calloutBox.style.color = css;
-        this.calloutBox.style.borderColor = css;
-        this.calloutBox.classList.add('show');
-        clearTimeout(this.calloutTimer);
-        this.calloutTimer = setTimeout(() => {
-          this.calloutBox.classList.remove('show');
-        }, CALLOUT_MS);
+      case 'callout':
+        this.showCallout(event.slot, slots, event.text);
+        break;
+      case 'pickup': {
+        const { name, hint } = POWER_UPS[event.power];
+        if (mySlots.includes(event.slot)) {
+          this.showCallout(event.slot, slots, `${name} · ${hint}`, HINT_MS);
+        }
         break;
       }
       case 'crash':
@@ -103,6 +115,7 @@ export class Hud {
       case 'jump':
       case 'land':
       case 'capture':
+      case 'spawn':
       case 'finish':
       case 'over':
         break;
@@ -125,9 +138,37 @@ export class Hud {
     if (view) this.hint.dataset.view = view;
   }
 
+  private showCallout(
+    slot: number,
+    slots: readonly Slot[],
+    text: string,
+    duration = CALLOUT_MS,
+  ): void {
+    const { css } = PLAYER_COLORS[slot];
+    this.calloutBox.textContent = `${slots[slot].name} ${text}`;
+    this.calloutBox.style.color = css;
+    this.calloutBox.style.borderColor = css;
+    this.calloutBox.classList.add('show');
+    pop(this.calloutBox);
+    clearTimeout(this.calloutTimer);
+    this.calloutTimer = setTimeout(() => {
+      this.calloutBox.classList.remove('show');
+    }, duration);
+  }
+
   private showCount(text: string): void {
-    byId('countdown-num').textContent = text;
-    this.countdown.style.opacity = '1';
+    // A new element each time, so that its animation starts from the beginning.
+    const count = document.createElement('div');
+    count.className = text === 'GO!' ? 'count go' : 'count';
+    count.textContent = text;
+    count.style.setProperty('--count-color', COUNT_COLORS[text] ?? '#fff');
+    count.style.setProperty('--count-tilt', Number(text) % 2 ? '-25deg' : '25deg');
+    this.countdown.replaceChildren(count);
+    if (text === 'GO!') {
+      setTimeout(() => {
+        count.remove();
+      }, GO_MS);
+    }
   }
 
   private addNews(text: string): void {
@@ -140,4 +181,10 @@ export class Hud {
       item.remove();
     }, NEWS_MS);
   }
+}
+
+/** `share` of the time that is left, from 0 to 1. */
+function showTimeLeft(chip: HTMLElement, share: number): void {
+  chip.hidden = share <= 0;
+  if (share > 0) find(chip, 'i').style.width = `${Math.round(share * 100)}%`;
 }

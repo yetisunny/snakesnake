@@ -51,3 +51,16 @@ export function standings(slots: readonly Slot[], playing: readonly number[]): S
       return { slot, rank, climbed: rankBy(before, slot) - rank };
     });
 }
+
+/** The slot that has won the match, or null to play on. A tie for first place needs another round. */
+export function champion(
+  slots: readonly Slot[],
+  playing: readonly number[],
+  target: number,
+): number | null {
+  if (target === 0) return null;
+  const leaders = standings(slots, playing).filter(({ rank }) => rank === 1);
+  if (leaders.length !== 1) return null;
+  const [{ slot }] = leaders;
+  return slots[slot].points >= target ? slot : null;
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Lobby } from '../src/lobby/lobby';
-import { scoreEvent, standings, startRoundScores } from '../src/lobby/scores';
+import { champion, scoreEvent, standings, startRoundScores } from '../src/lobby/scores';
 import type { MatchEvent } from '../src/sim/match';
 
 const crash = (slot: number, by: number | null = null): MatchEvent => ({
@@ -49,5 +49,16 @@ describe('scores', () => {
       { slot: 2, rank: 2, climbed: 0 },
       { slot: 0, rank: 2, climbed: -1 },
     ]);
+  });
+
+  it('names a match winner at the target, but not in a tie or an endless match', () => {
+    const { slots } = new Lobby();
+    slots[0].points = 24;
+    expect(champion(slots, [0, 1], 25)).toBeNull();
+    slots[0].points = 26;
+    expect(champion(slots, [0, 1], 25)).toBe(0);
+    expect(champion(slots, [0, 1], 0)).toBeNull();
+    slots[1].points = 26;
+    expect(champion(slots, [0, 1], 25)).toBeNull();
   });
 });

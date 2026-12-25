@@ -1,5 +1,16 @@
 import { Vector3 } from 'three';
 import {
+  BOOST_SECONDS,
+  FIRST_ITEM_SECONDS,
+  ITEM_HEIGHT,
+  ITEM_INTERVAL_SECONDS,
+  ITEM_LIFETIME_SECONDS,
+  ITEM_RIDER_GAP,
+  ITEM_TRAIL_GAP,
+  MAX_ITEMS,
+  PICKUP_DISTANCE,
+} from '../config/powerUps';
+import {
   CALLOUT_COOLDOWN,
   GRACE_SECONDS,
   HEAD_ON_DISTANCE,
@@ -8,7 +19,7 @@ import {
   TRAIL_FADE_SECONDS,
 } from '../config/tuning';
 import { touchTrail } from './collision';
-import { Match, type Entrant } from './match';
+import { Match, type Entrant, type MatchEvent } from './match';
 import { NEUTRAL_INPUT, stepRider, type RiderInput } from './rider';
 import type { RoundSetup } from './rules';
 import type { TrailPoint } from './trail';
@@ -35,6 +46,10 @@ interface Runtime {
 }
 
 const anchor = new Vector3();
+const spot = new Vector3();
+const chest = new Vector3();
+/** Places to try for a new item before giving up until the next time. */
+const SPOT_ATTEMPTS = 12;
 
 /** Runs the rules of a round on this device: solo, split screen, or as the host of a LAN room. */
 export class LocalMatch extends Match {
@@ -43,6 +58,8 @@ export class LocalMatch extends Match {
   private readonly riders: Runtime[];
   private accumulator = 0;
   private grace = GRACE_SECONDS;
+  private nextItem = FIRST_ITEM_SECONDS;
+  private lastItemId = 0;
 
   constructor(setup: RoundSetup, controllerFor: (slot: number) => Controller) {
     super(setup);
@@ -67,6 +84,7 @@ export class LocalMatch extends Match {
       }
       this.tick();
       this.grace -= TICK;
+      if (this.setup.rules.powerUps === 'ON') this.updateItems();
       if (this.grace <= 0) this.resolveCrashes();
       return this.phase === 'PLAYING';
     });
@@ -121,6 +139,59 @@ export class LocalMatch extends Match {
       );
       if (point) this.onTrailPoint(slot, point);
     }
+  }
+
+  // --- Power-ups ---
+
+  private updateItems(): void {
+    for (const entrant of this.survivors) this.pickUp(entrant);
+    this.nextItem -= TICK;
+    if (this.nextItem > 0) return;
+    this.nextItem = ITEM_INTERVAL_SECONDS;
+    if (this.items.size < MAX_ITEMS && this.findSpot()) {
+      this.announceItem({
+        kind: 'spawn',
+        item: {
+          id: ++this.lastItemId,
+          power: 'BOOST',
+          pos: spot.toArray(),
+          until: this.clock + ITEM_LIFETIME_SECONDS,
+        },
+      });
+    }
+  }
+
+  private pickUp({ slot, state }: Entrant): void {
+    chest.copy(state.pos).addScaledVector(state.up, ITEM_HEIGHT);
+    for (const { id, power, pos } of this.items.values()) {
+      if (spot.fromArray(pos).distanceTo(chest) > PICKUP_DISTANCE) continue;
+      state.boost = BOOST_SECONDS;
+      this.announceItem({ kind: 'pickup', slot, id, power });
+    }
+  }
+
+  private announceItem(event: MatchEvent): void {
+    this.applyItemEvent(event);
+    this.onEvent(event);
+  }
+
+  /** Puts `spot` on a random free piece of ground. */
+  private findSpot(): boolean {
+    const { planets } = this.arena;
+    for (let i = 0; i < SPOT_ATTEMPTS; i++) {
+      const planet = planets[Math.floor(Math.random() * planets.length)];
+      spot
+        .randomDirection()
+        .multiplyScalar(planet.radius + ITEM_HEIGHT)
+        .add(planet.center);
+      const free = this.entrants.every(
+        ({ alive, state, trail }) =>
+          (!alive || state.pos.distanceTo(spot) > ITEM_RIDER_GAP) &&
+          trail.points.every(({ pos }) => pos.distanceToSquared(spot) > ITEM_TRAIL_GAP ** 2),
+      );
+      if (free) return true;
+    }
+    return false;
   }
 
   private callout(rider: Runtime, text: string, under: boolean): void {

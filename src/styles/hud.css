@@ -251,18 +251,6 @@
   font-weight: 600;
   color: var(--text-2);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
-  animation: kfIn 0.2s ease-out;
-}
-
-@keyframes kfIn {
-  from {
-    opacity: 0;
-    transform: translateX(16px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
 }
 
 /* Callout Toast & Spectator Banner */
@@ -339,7 +327,7 @@
   z-index: 10;
   padding: 6px 14px;
   border-radius: 999px;
-  background: rgba(10, 15, 27, 0.76);
+  background: rgba(24, 18, 62, 0.76);
   border: 1px solid var(--border);
   font-size: 0.72rem;
   font-weight: 600;
@@ -358,16 +346,6 @@
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.14s ease;
-}
-
-#countdown-num {
-  font-size: clamp(4.4rem, 12vw, 7.6rem);
-  font-weight: 900;
-  letter-spacing: -0.03em;
-  color: #ffffff;
-  text-shadow: 0 8px 32px rgba(0, 0, 0, 0.75);
 }
 
 /* Host paused, connection lost */
@@ -394,4 +372,64 @@
 #bottom-hint[data-view='split'] [data-for='split'],
 #bottom-hint[data-view='orbit'] [data-for='orbit'] {
   display: inline;
+}
+
+/* Power-ups at work */
+#power-status {
+  position: fixed;
+  left: 50%;
+  bottom: calc(max(14px, var(--sab)) + 76px);
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+.power-chip {
+  --chip: #fde047;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1.5px solid var(--chip);
+  background: rgba(13, 10, 36, 0.8);
+  color: var(--chip);
+  font-size: 0.76rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+.power-chip > span {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.power-chip .power-bar {
+  width: 64px;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.16);
+}
+.power-bar i {
+  display: block;
+  height: 100%;
+  background: var(--chip);
+}
+
+/* Everyone has to fit, also with six players on a small window. */
+@media (min-width: 768px) and (max-width: 1240px) {
+  #hud-players {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .hud-pill {
+    flex: 1 1 102px;
+    min-width: 58px;
+  }
+}
+@media (min-width: 768px) and (max-width: 1100px) {
+  /* The name matters more than the number; the bar still shows the fuel. */
+  .hud-pill-state {
+    display: none;
+  }
 }

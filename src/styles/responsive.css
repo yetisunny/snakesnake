@@ -20,11 +20,11 @@
 }
 
 @media (max-width: 980px) {
-  .slots-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .planet-grid {
     grid-template-columns: repeat(4, 1fr);
+  }
+  .opt-chips {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -161,10 +161,10 @@
     overflow: hidden;
     background: linear-gradient(
       180deg,
-      rgba(7, 11, 20, 0.56) 0%,
-      rgba(7, 11, 20, 0) 24%,
-      rgba(7, 11, 20, 0) 44%,
-      rgba(7, 11, 20, 0.62) 100%
+      rgba(13, 10, 36, 0.56) 0%,
+      rgba(13, 10, 36, 0) 24%,
+      rgba(13, 10, 36, 0) 44%,
+      rgba(13, 10, 36, 0.62) 100%
     );
   }
 
@@ -185,7 +185,7 @@
     padding: 10px 12px;
     border-radius: 18px;
     gap: 9px;
-    background: rgba(10, 15, 27, 0.78);
+    background: rgba(24, 18, 62, 0.78);
   }
 
   .brand-block {
@@ -195,8 +195,7 @@
     justify-content: space-between;
   }
   .brand-title {
-    font-size: 1.06rem;
-    letter-spacing: 0.07em;
+    font-size: 1.4rem;
   }
   .brand-sub {
     display: none;
@@ -232,7 +231,7 @@
     display: flex;
     flex-direction: column;
     gap: 0;
-    max-height: 58dvh;
+    max-height: 74dvh;
     background: var(--surface-strong);
     backdrop-filter: blur(22px);
     -webkit-backdrop-filter: blur(22px);
@@ -360,98 +359,62 @@
     font-size: 0.78rem;
   }
 
-  /* Mobile Roster Selector Pills */
-  .mobile-roster-bar {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
+  /* The list becomes a strip above the big card. */
+  .fighter-picker {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 8px;
+  }
+  .roster {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 5px;
   }
-
-  .roster-pill {
-    height: 40px;
-    padding: 0 4px;
-    border-radius: 11px;
-    border: 1px solid var(--border);
-    background: rgba(255, 255, 255, 0.04);
-    display: flex;
+  .roster-chip {
+    border-radius: 12px;
+  }
+  .roster-chip .role-pill,
+  .roster-canvas,
+  .roster-text small {
+    display: none;
+  }
+  .roster-pick {
+    min-height: 40px;
     flex-direction: column;
-    align-items: center;
     justify-content: center;
     gap: 3px;
-    cursor: pointer;
-    transition:
-      background 0.14s ease,
-      border-color 0.14s ease,
-      opacity 0.14s ease;
+    padding: 0 2px;
+    text-align: center;
   }
-
-  .roster-pill .rp-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--rp-color, var(--accent));
-  }
-
-  .roster-pill .rp-lbl {
-    font-size: 0.68rem;
-    font-weight: 800;
-    color: var(--text-2);
-    line-height: 1;
-  }
-
-  .roster-pill.is-off {
-    opacity: 0.38;
-  }
-  .roster-pill.selected {
-    background: rgba(255, 255, 255, 0.11);
-    border-color: var(--rp-color, var(--accent));
-    opacity: 1;
-  }
-  .roster-pill.selected .rp-lbl {
-    color: var(--text);
-  }
-
-  /* Focused Fighter Showcase Card on Mobile */
-  .slots-grid {
+  .roster-pick .slot-dot {
     display: block;
+  }
+  .roster-text {
+    max-width: 100%;
+  }
+  .roster-text b {
+    font-size: 0.72rem;
   }
 
   .slot-card {
-    display: none;
-    padding: 12px 14px;
+    padding: 10px 14px;
     border-radius: 16px;
-    background: rgba(255, 255, 255, 0.04);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
     box-shadow: none;
   }
-
-  .slot-card.mobile-focused {
-    display: flex;
-  }
-  .slot-card.disabled.mobile-focused {
-    opacity: 0.85;
-  }
-
   .slot-body {
     grid-template-columns: 108px 1fr;
     gap: 14px;
   }
-
-  .preview-wrap {
-    width: 108px;
-    height: 108px;
-    border-radius: 14px;
+  .slot-info {
+    gap: 8px;
   }
-
   .char-name {
-    font-size: 1.02rem;
+    font-size: 1.25rem;
   }
-  .stat-row {
-    font-size: 0.7rem;
+  .stat-list {
+    gap: 5px;
   }
   .stat-track {
-    height: 6px;
+    height: 7px;
   }
 
   /* Mobile Arena & Rules Section */
@@ -531,10 +494,28 @@
     flex-shrink: 0;
     padding: 10px 14px max(12px, var(--sab));
     border-top: 1px solid var(--border);
-    background: rgba(8, 12, 22, 0.96);
-    display: flex;
-    align-items: center;
-    gap: 10px;
+    background: rgba(22, 16, 56, 0.96);
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+  .length-picker {
+    width: 100%;
+  }
+  .length-picker .section-label {
+    display: none;
+  }
+  .length-hint {
+    display: none;
+  }
+  .length-picker .seg-group {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .length-picker .seg-btn {
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
   }
 
   .mobile-launch-summary {
