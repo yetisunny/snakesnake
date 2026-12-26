@@ -16,7 +16,10 @@ export interface PlanetConfig {
 export interface ArenaConfig {
   /** Camera distance that shows the whole arena. */
   orbitDistance: number;
-  /** Riders farther than this from the centre are pulled back. */
+  /**
+   * Riders farther than this from the centre are pulled back. It begins a little above the
+   * outermost ground, so that nobody drifts off into space.
+   */
   leashDistance: number;
   planets: readonly PlanetConfig[];
 }
@@ -35,27 +38,27 @@ const T = 30 / Math.sqrt(3);
 export const ARENAS: Readonly<Record<ArenaKey, ArenaConfig>> = {
   TINY: {
     orbitDistance: 52 * SIZE,
-    leashDistance: 44 * SIZE,
+    leashDistance: 29 * SIZE,
     planets: [planet('LUNA-S', [0, 0, 0], 18, 29, [0.94, 1.0, 1.08], BLUE_SKY)],
   },
   MEDIUM: {
     orbitDistance: 78 * SIZE,
-    leashDistance: 58 * SIZE,
+    leashDistance: 39 * SIZE,
     planets: [planet('ORBITA', [0, 0, 0], 28, 27, [0.94, 1.0, 1.1], BLUE_SKY)],
   },
   LARGE: {
     orbitDistance: 114 * SIZE,
-    leashDistance: 78 * SIZE,
+    leashDistance: 53 * SIZE,
     planets: [planet('SOLARIS', [0, 0, 0], 42, 27, [0.95, 1.0, 1.06], BLUE_SKY)],
   },
   GIANT: {
     orbitDistance: 148 * SIZE,
-    leashDistance: 96 * SIZE,
+    leashDistance: 67 * SIZE,
     planets: [planet('COLOSSUS', [0, 0, 0], 56, 27.5, [0.92, 0.98, 1.08], BLUE_SKY)],
   },
   BINARY: {
     orbitDistance: 116 * SIZE,
-    leashDistance: 78 * SIZE,
+    leashDistance: 60 * SIZE,
     planets: [
       planet('ALPHA', [-28, 0, 0], 20, 26, [0.96, 1.0, 1.05], BLUE_SKY),
       planet('BETA', [28, 0, 0], 20, 26, [0.84, 0.96, 1.14], [0.48, 0.76, 1.0]),
@@ -63,7 +66,7 @@ export const ARENAS: Readonly<Record<ArenaKey, ArenaConfig>> = {
   },
   CLUSTER: {
     orbitDistance: 132 * SIZE,
-    leashDistance: 86 * SIZE,
+    leashDistance: 58 * SIZE,
     planets: [
       planet('CORE-A', [T, T, T], 16, 25, [0.95, 1.0, 1.06], BLUE_SKY),
       planet('TITAN-B', [T, -T, -T], 16, 25, [1.08, 0.98, 0.9], [0.95, 0.78, 0.58]),
@@ -73,7 +76,7 @@ export const ARENAS: Readonly<Record<ArenaKey, ArenaConfig>> = {
   },
   ARCHIPELAGO: {
     orbitDistance: 146 * SIZE,
-    leashDistance: 96 * SIZE,
+    leashDistance: 75 * SIZE,
     planets: [
       planet('HUB', [0, 0, 0], 21, 26, [0.95, 1.0, 1.08], BLUE_SKY),
       planet('VESTA', [50, 5, 0], 13, 22.5, [1.06, 0.96, 0.9], [0.92, 0.76, 0.58]),

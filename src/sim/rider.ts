@@ -7,11 +7,12 @@ import {
   CAPTURE_FUEL_COOLDOWN,
   FUEL_RECHARGE_DELAY,
   JET_CEILING,
+  LEASH_PULL,
   MIDAIR_HOLD_DELAY,
 } from '../config/tuning';
 import { altitudeOver, nearestPlanet, type Arena, type Planet, type SpawnPoint } from './arena';
 import { standsOn, type Ground } from './hazards';
-import { orthonormalize, safeNormalize } from './math';
+import { clamp, orthonormalize, safeNormalize } from './math';
 import type { Rules } from './rules';
 
 /** What a player is doing during one tick. */
@@ -222,7 +223,7 @@ function fly(
   }
   const distance = rider.pos.length();
   if (distance > arena.leashDistance) {
-    gravity.addScaledVector(rider.pos, (-(distance - arena.leashDistance) * 1.8) / distance);
+    gravity.addScaledVector(rider.pos, (-(distance - arena.leashDistance) * LEASH_PULL) / distance);
   }
 
   if (strongest.index !== rider.planet && strongestPull > currentPull * 1.08) {
@@ -237,14 +238,12 @@ function fly(
   rider.thrusting = thrusting;
   if (thrusting) {
     rider.fuel = Math.max(0, rider.fuel - fighter.fuelDrain * dt);
-    let power = fighter.jetPower;
-    if (arena.planets.length === 1) {
-      const room = JET_CEILING - altitudeOver(arena.planets[0], rider.pos);
-      if (room < 1.5) power *= Math.max(0, room / 1.5);
-    }
-    rider.vel.addScaledVector(rider.up, power * dt).addScaledVector(rider.forward, 4.5 * dt);
-    const excess = rider.vel.dot(rider.up) - (fighter.jetMaxRise + 3);
-    if (excess > 0) rider.vel.addScaledVector(rider.up, -excess);
+    // The higher, the slower, so that nobody just flies away.
+    const height = altitudeOver(nearestPlanet(arena, rider.pos), rider.pos);
+    const maxRise = fighter.jetMaxRise * clamp(1 - height / JET_CEILING, 0, 1);
+    const room = maxRise - rider.vel.dot(rider.up);
+    const lift = clamp(room, 0, fighter.jetPower * dt);
+    rider.vel.addScaledVector(rider.up, lift).addScaledVector(rider.forward, 4.5 * dt);
   }
 
   rider.vel.addScaledVector(gravity, dt);

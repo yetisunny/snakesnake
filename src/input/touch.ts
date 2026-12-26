@@ -1,18 +1,22 @@
+import { LOW_FUEL } from '../config/tuning';
 import { clamp } from '../sim/math';
 import { byId, setText } from '../ui/dom';
 
-/** GESTURE: swipe anywhere to steer, tap to jump. PADS: buttons on screen. */
-export type TouchMode = 'GESTURE' | 'PADS' | 'OFF';
+/** PADS: joystick and buttons on screen. GESTURE: swipe anywhere to steer, tap to jump. */
+export type TouchMode = 'PADS' | 'GESTURE' | 'OFF';
 
-const MODES: readonly TouchMode[] = ['GESTURE', 'PADS', 'OFF'];
-const MODE_LABELS: Record<TouchMode, string> = { GESTURE: 'Swipe', PADS: 'Pads', OFF: 'Off' };
+const MODES: readonly TouchMode[] = ['PADS', 'GESTURE', 'OFF'];
+const MODE_LABELS: Record<TouchMode, string> = {
+  PADS: 'Joystick',
+  GESTURE: 'Swipe',
+  OFF: 'Off',
+};
 /** A finger resting this long without moving means jump and hold. */
 const HOLD_MS = 125;
 const SWIPE_START = 11;
 const HOLD_SWIPE_START = 14;
 const SWIPE_RANGE = 62;
 const SWIPE_DEAD_ZONE = 6;
-const LOW_FUEL = 22;
 const FUEL_RING_LENGTH = 282.74;
 
 interface Finger {
@@ -25,18 +29,22 @@ interface Finger {
   holdTimer?: ReturnType<typeof setTimeout>;
 }
 
-function hasTouchscreen(): boolean {
-  return matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+/** Laptops with a touchscreen get swipes, which leave the picture free. */
+function defaultMode(): TouchMode {
+  if (matchMedia('(pointer: coarse)').matches) return 'PADS';
+  return navigator.maxTouchPoints > 0 ? 'GESTURE' : 'OFF';
 }
 
 export class TouchControls {
-  mode: TouchMode = hasTouchscreen() ? 'GESTURE' : 'OFF';
+  mode: TouchMode = defaultMode();
   jumpHeld = false;
   jetHeld = false;
   private active = false;
   private jumpPressed = false;
   private gestureSteer = 0;
   private stickSteer = 0;
+  /** The thumb on the joystick. The joystick is centred on `x` while it is held. */
+  private thumb: { id: number; x: number; restX: number; moveY: number } | null = null;
   private readonly padSteer = { left: false, right: false };
   private readonly fingers = new Map<number, Finger>();
 
@@ -46,6 +54,7 @@ export class TouchControls {
   private readonly gestureFuel = byId('gesture-fuel-fill');
   private readonly gestureFuelText = byId('gesture-fuel-pct');
   private readonly pads = byId('mobile-controls');
+  private readonly stickArea = byId('steer-area');
   private readonly stick = byId('steer-stick');
   private readonly knob = byId('steer-knob');
   private readonly jumpButton = byId('btn-touch-jump');
@@ -133,8 +142,7 @@ export class TouchControls {
     this.padSteer.left = false;
     this.padSteer.right = false;
     this.setGestureSteer(0);
-    this.setStick(0, 0);
-    this.stick.classList.remove('active');
+    this.releaseStick();
     for (const button of this.pads.querySelectorAll('.pressed')) button.classList.remove('pressed');
   };
 
@@ -225,28 +233,53 @@ export class TouchControls {
 
   // --- Buttons on screen ---
 
+  /**
+   * The joystick comes to wherever the thumb lands in the lower left of the screen, so nobody has
+   * to look for it.
+   */
   private bindStick(): void {
-    const move = (event: PointerEvent) => {
-      if (!this.stick.classList.contains('active')) return;
-      const { left, width } = this.stick.getBoundingClientRect();
-      const travel = Math.max(24, width / 2 - 32);
-      const offset = clamp(event.clientX - (left + width / 2), -travel, travel);
-      const strength = Math.min(1, Math.max(0, Math.abs(offset / travel) - 0.1) / 0.72);
-      this.setStick(Math.sign(offset) * strength, offset);
-    };
-    this.stick.addEventListener('pointerdown', (event) => {
+    this.stickArea.addEventListener('pointerdown', (event) => {
       event.preventDefault();
-      this.stick.setPointerCapture(event.pointerId);
+      if (this.thumb) return;
+      const { clientX, clientY, pointerId: id } = event;
+      const { left, right, top, bottom } = this.stick.getBoundingClientRect();
+      const restX = (left + right) / 2;
+      // On the joystick itself it stays put, so that pressing an arrow steers at once.
+      const onStick = clientX >= left && clientX <= right && clientY >= top && clientY <= bottom;
+      this.thumb = onStick
+        ? { id, restX, x: restX, moveY: 0 }
+        : { id, restX, x: clientX, moveY: clientY - (top + bottom) / 2 };
+      this.stickArea.setPointerCapture(id);
       this.stick.classList.add('active');
-      move(event);
+      this.moveStick(event);
     });
-    this.stick.addEventListener('pointermove', move);
-    const release = () => {
-      this.stick.classList.remove('active');
-      this.setStick(0, 0);
+    this.stickArea.addEventListener('pointermove', (event) => {
+      this.moveStick(event);
+    });
+    const release = ({ pointerId }: PointerEvent) => {
+      if (this.thumb?.id === pointerId) this.releaseStick();
     };
-    this.stick.addEventListener('pointerup', release);
-    this.stick.addEventListener('pointercancel', release);
+    this.stickArea.addEventListener('pointerup', release);
+    this.stickArea.addEventListener('pointercancel', release);
+  }
+
+  private moveStick({ clientX, pointerId }: PointerEvent): void {
+    const { thumb } = this;
+    if (thumb?.id !== pointerId) return;
+    const travel = Math.max(24, this.stick.offsetWidth / 2 - 32);
+    // It follows a thumb that goes too far, so turning back reacts at once.
+    thumb.x = clamp(thumb.x, clientX - travel, clientX + travel);
+    this.stick.style.translate = `${thumb.x - thumb.restX}px ${thumb.moveY}px`;
+    const offset = clientX - thumb.x;
+    const strength = Math.min(1, Math.max(0, Math.abs(offset / travel) - 0.1) / 0.72);
+    this.setStick(Math.sign(offset) * strength, offset);
+  }
+
+  private releaseStick(): void {
+    this.thumb = null;
+    this.stick.classList.remove('active');
+    this.stick.style.translate = '';
+    this.setStick(0, 0);
   }
 
   private setStick(steer: number, offset: number): void {
@@ -269,7 +302,7 @@ export class TouchControls {
     layoutButton.addEventListener('click', () => {
       this.reset();
       const buttons = byId('touch-zone-left').classList.toggle('dpad-mode');
-      layoutButton.textContent = buttons ? 'D-PAD ⇄ SLIDER' : 'SLIDER ⇄ D-PAD';
+      layoutButton.textContent = buttons ? 'Use joystick' : 'Use buttons';
     });
   }
 }

@@ -123,6 +123,52 @@ describe('stepRider', () => {
     }
   });
 
+  it('keeps everyone near a single planet, even with a boost and a full tank', () => {
+    for (const key of ['TINY', 'MEDIUM', 'LARGE', 'GIANT'] as const) {
+      const arena = createArena(key);
+      for (const fighter of FIGHTERS) {
+        const rider = new RiderState();
+        rider.spawn(spawnPoints(arena, 2)[0], fighter, 1);
+        rider.boost = 3;
+        let highest = 0;
+        for (let i = 0; i < 600; i++) {
+          const input = { ...NEUTRAL_INPUT, jumpPressed: i === 0, jumpHeld: true };
+          stepRider(rider, input, TICK, { arena, fighter, fuelRule: 'FINITE' });
+          highest = Math.max(highest, rider.altitude);
+        }
+        expect(highest, `${fighter.name} on ${key}`).toBeGreaterThan(6);
+        expect(highest, `${fighter.name} on ${key}`).toBeLessThan(18);
+      }
+    }
+  });
+
+  it('still lets every fighter fly to another planet', () => {
+    for (const key of ['BINARY', 'CLUSTER', 'ARCHIPELAGO'] as const) {
+      const arena = createArena(key);
+      for (const fighter of FIGHTERS) {
+        const [from, to] = arena.planets;
+        const towards = to.center.clone().sub(from.center).normalize();
+        const side = new Vector3(0, 1, 0).cross(towards).normalize();
+        // Someone who wants to cross takes off before the point that faces the other planet.
+        const crossed = [0, 0.3, 0.6, 0.9, 1.2, 1.5].some((early) => {
+          const rider = new RiderState();
+          rider.spawn(spawnPoints(arena, 2)[0], fighter, arena.planets.length);
+          rider.planet = from.index;
+          rider.up.copy(towards).applyAxisAngle(side, early);
+          rider.forward.copy(towards).applyAxisAngle(side, early - Math.PI / 2);
+          rider.right.crossVectors(rider.forward, rider.up);
+          rider.pos.copy(from.center).addScaledVector(rider.up, from.radius);
+          for (let i = 0; i < 360 && rider.planet === from.index; i++) {
+            const input = { ...NEUTRAL_INPUT, jumpPressed: i === 0, jumpHeld: true };
+            stepRider(rider, input, TICK, { arena, fighter, fuelRule: 'FINITE' });
+          }
+          return rider.planet === to.index;
+        });
+        expect(crossed, `${fighter.name} on ${key}`).toBe(true);
+      }
+    }
+  });
+
   it('gives the same result for the same inputs', () => {
     const [a, b] = [spawnRider('CLUSTER'), spawnRider('CLUSTER')];
     for (let i = 0; i < 400; i++) {

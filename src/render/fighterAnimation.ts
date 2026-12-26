@@ -28,7 +28,7 @@ interface Pose {
   lift: number;
 }
 
-const STRIDE = 1.35;
+export const STRIDE = 1.35;
 const BLINK_SECONDS = 0.13;
 
 /** Moves the joints of a fighter. Poses blend into each other, so nothing snaps. */

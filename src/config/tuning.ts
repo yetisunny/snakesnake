@@ -27,7 +27,12 @@ export const TRAIL_HEIGHT = 0.56;
 export const TRAIL_FADE_SECONDS = 15;
 export const TRAIL_MAX_POINTS = 24_000;
 
-export const JET_CEILING = 12.5;
+/** The jetpack lifts less and less towards this height, and not at all above it. */
+export const JET_CEILING = 8;
+/** Pull towards the centre for each unit beyond the leash of an arena. */
+export const LEASH_PULL = 3;
+/** Percentage from which every fuel gauge turns red. */
+export const LOW_FUEL = 22;
 /** Seconds on the ground before the jetpack starts to refill. */
 export const FUEL_RECHARGE_DELAY = 1.05;
 /** Holding jump this long in the air fires the jetpack. */

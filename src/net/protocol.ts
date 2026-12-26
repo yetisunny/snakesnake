@@ -22,8 +22,11 @@ import {
   type Check,
 } from './checks';
 
-/** Raise this whenever a message changes, so that old and new pages don't try to play together. */
-export const PROTOCOL_VERSION = 5;
+/**
+ * Raise this whenever a message or the movement of riders changes, so that old and new pages don't
+ * try to play together.
+ */
+export const PROTOCOL_VERSION = 6;
 
 export type RejectReason = 'full' | 'version' | 'kicked' | 'closed' | 'replaced';
 

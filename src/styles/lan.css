@@ -349,3 +349,20 @@
   opacity: 0;
   cursor: pointer;
 }
+
+/* ==================== SOUND SETTINGS ==================== */
+.slider-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  font-size: 0.9rem;
+}
+.slider-row input {
+  grid-column: 1 / -1;
+  width: 100%;
+  /* Tall enough for a thumb. */
+  height: 36px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}

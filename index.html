@@ -50,7 +50,7 @@
         <button
           id="btn-touch-toggle"
           class="hud-btn"
-          title="Cycle Touch Controls: Swipe / Pads / Off"
+          title="Cycle Touch Controls: Joystick / Swipe / Off"
           aria-label="Cycle Touch Controls"
         >
           <svg
@@ -70,7 +70,7 @@
               d="M18 11a2 2 0 014 0v3a8 8 0 01-8 8h-2c-2.8 0-4.5-.9-5.9-2.3L3.3 16.9a2 2 0 012.8-2.8L6 14"
             />
           </svg>
-          <span class="btn-text" id="touch-mode-label">Swipe</span>
+          <span class="btn-text" id="touch-mode-label">Joystick</span>
         </button>
         <button
           id="btn-hud-gfx"
@@ -101,7 +101,7 @@
           </svg>
           <span class="kbd">R</span>
         </button>
-        <button id="btn-mute" class="hud-btn" title="Mute / Unmute" aria-label="Toggle Audio">
+        <button id="btn-sound" class="hud-btn" title="Music and sound" aria-label="Music and sound">
           <span id="mute-icon" aria-hidden="true">
             <svg
               class="ico ico-sound"
@@ -259,8 +259,9 @@
       </div>
     </div>
 
-    <!-- Mobile multi-touch controls (optional pads) -->
+    <!-- Mobile multi-touch controls (joystick and buttons) -->
     <div id="mobile-controls" aria-label="Touch game controls">
+      <div id="steer-area"></div>
       <div class="touch-zone-left" id="touch-zone-left">
         <button
           id="btn-steer-mode"
@@ -268,7 +269,7 @@
           type="button"
           aria-label="Switch steering control mode"
         >
-          SLIDER ⇄ D-PAD
+          Use buttons
         </button>
         <div
           id="steer-stick"
@@ -417,7 +418,7 @@
           </div>
 
           <div id="solo-count-bar" class="count-bar">
-            <span>PLAYERS</span>
+            <span class="count-label">PLAYERS</span>
             <div class="seg-group" id="count-btns">
               <button class="seg-btn" data-n="2" type="button">2</button>
               <button class="seg-btn" data-n="3" type="button">3</button>
@@ -460,7 +461,7 @@
 
               <div class="lan-view" data-for="idle">
                 <div class="lan-row">
-                  <button id="btn-lan-host" class="lan-btn-action" type="button">
+                  <button id="btn-lan-host" data-pad-start class="lan-btn-action" type="button">
                     Host a room
                   </button>
                   <span class="lan-divider-text">or join</span>
@@ -510,7 +511,9 @@
 
               <div class="lan-view" data-for="joined">
                 <div class="lan-row">
-                  <button id="btn-lan-ready" class="lan-btn-action" type="button">I'm ready</button>
+                  <button id="btn-lan-ready" data-pad-start class="lan-btn-action" type="button">
+                    I'm ready
+                  </button>
                   <button id="btn-lan-leave" class="lan-btn-action secondary" type="button">
                     Leave
                   </button>
@@ -565,7 +568,7 @@
             <!-- FIGHTERS SECTION -->
             <div class="fighters-section">
               <div class="mobile-count-row" id="mobile-count-row">
-                <span class="section-label">Players</span>
+                <span class="section-label count-label">Players</span>
                 <div class="seg-group" id="mobile-count-btns">
                   <button class="seg-btn" data-n="2" type="button">2</button>
                   <button class="seg-btn" data-n="3" type="button">3</button>
@@ -703,6 +706,9 @@
                     <button class="opt-chip" id="opt-gfx" type="button">
                       <span>Graphics</span><b>LOW-POLY+</b>
                     </button>
+                    <button class="opt-chip" id="opt-sound" type="button">
+                      <span>Sound</span><b>MUSIC 50%</b>
+                    </button>
                   </div>
                   <div class="legend-row">
                     <div id="power-legend" class="power-legend"></div>
@@ -734,7 +740,7 @@
               <span class="mls-map" id="mls-map">MEDIUM</span>
               <span class="mls-sub" id="mls-sub">4P · Infinite</span>
             </button>
-            <button id="btn-play" class="play-btn" type="button">START MATCH</button>
+            <button id="btn-play" data-pad-start class="play-btn" type="button">START MATCH</button>
           </div>
         </div>
       </div>
@@ -745,7 +751,22 @@
       <h2 class="qr-title" id="qr-title"></h2>
       <div class="qr-frame"><canvas id="qr-large-canvas"></canvas></div>
       <p class="qr-text" id="qr-text"></p>
-      <button id="btn-qr-close" class="sec-btn" type="button">Close</button>
+      <button id="btn-qr-close" data-pad-start class="sec-btn" type="button">Close</button>
+    </dialog>
+
+    <!-- Loudness of music and effects -->
+    <dialog id="sound-dialog" class="qr-dialog" aria-labelledby="sound-title">
+      <h2 class="qr-title" id="sound-title">Music and sound</h2>
+      <label class="slider-row">
+        <span>Music</span><b id="sound-music-value"></b>
+        <input id="sound-music" data-pad-start type="range" min="0" max="100" step="5" />
+      </label>
+      <label class="slider-row">
+        <span>Sound effects</span><b id="sound-effects-value"></b>
+        <input id="sound-effects" type="range" min="0" max="100" step="5" />
+      </label>
+      <button id="btn-sound-mute" class="lan-btn-action secondary" type="button"></button>
+      <button id="btn-sound-close" class="sec-btn" type="button">Done</button>
     </dialog>
 
     <!-- QR scanner -->
@@ -765,7 +786,7 @@
         Use a photo of the code
         <input id="scan-photo" type="file" accept="image/*" />
       </label>
-      <button id="btn-scan-close" class="sec-btn" type="button">Close</button>
+      <button id="btn-scan-close" data-pad-start class="sec-btn" type="button">Close</button>
     </dialog>
 
     <!-- End-of-round podium -->
@@ -793,7 +814,7 @@
         <p id="score-rules"></p>
         <p id="round-wait" class="round-wait" hidden>Waiting for the host to go on…</p>
         <div class="round-btns">
-          <button id="btn-next" class="play-btn" type="button">
+          <button id="btn-next" data-pad-start class="play-btn" type="button">
             <span id="next-label">NEXT ROUND</span> <span class="kbd">R</span>
           </button>
           <button id="btn-to-lobby" class="sec-btn" type="button">

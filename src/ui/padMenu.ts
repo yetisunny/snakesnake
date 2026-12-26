@@ -3,6 +3,8 @@ import { MAX_PADS, type Gamepads, type Pad } from '../input/gamepads';
 import type { Lan } from '../lobby/lan';
 import type { Lobby } from '../lobby/lobby';
 import { TARGETS } from '../sim/rules';
+import { byId } from './dom';
+import type { PadFocus } from './padFocus';
 
 const ARENA_KEYS = Object.keys(ARENAS) as ArenaKey[];
 
@@ -14,10 +16,13 @@ export interface PadMenuActions {
   select: (slot: number) => void;
 }
 
-/** Works the lobby with controllers. Everyone picks a fighter; the first one also picks the rest. */
+/** Works the lobby with controllers: the first one moves over it, the others pick a fighter. */
 export class PadMenu {
+  private readonly overlay = byId('lobby-overlay');
+
   constructor(
     private readonly pads: Gamepads,
+    private readonly focus: PadFocus,
     private readonly lobby: Lobby,
     private readonly lan: Lan,
     private readonly actions: PadMenuActions,
@@ -25,28 +30,27 @@ export class PadMenu {
 
   /** Call every frame while the lobby is open. */
   update(): void {
+    const leader = this.pads.seats.find((pad) => pad !== null);
+    if (!leader) return;
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
+    const wasEditing = this.focus.isEditing;
+    this.focus.update(dialog ?? this.overlay, leader);
+    if (dialog || wasEditing) return;
     this.pads.seats.forEach((pad, seat) => {
-      if (pad) this.read(pad, seat);
+      if (pad === leader) this.lead(pad, seat);
+      else if (pad) this.follow(pad, seat);
     });
   }
 
-  private read(pad: Pad, seat: number): void {
+  /** Shortcuts, next to what the highlight can reach. */
+  private lead(pad: Pad, seat: number): void {
     const { lobby, lan, actions } = this;
-    const slot = this.slotOf(seat);
-    if (slot === null) {
-      if (pad.wasPressed('a')) this.join(seat);
-      return;
+    if (pad.wasPressed('x')) this.nextFighter(this.slotOf(seat) ?? 0, 1);
+    if (pad.wasPressed('start')) {
+      if (lan.guest) lan.toggleReady();
+      else actions.start();
     }
-    const turn = Number(pad.wasPressed('right')) - Number(pad.wasPressed('left'));
-    if (turn !== 0) {
-      lan.cycleFighter(slot, turn > 0 ? 1 : -1);
-      actions.select(slot);
-    }
-    if (pad.wasPressed('b')) this.leave(slot);
-    if (lan.guest && (pad.wasPressed('a') || pad.wasPressed('start'))) lan.toggleReady();
     if (!lan.isInCharge) return;
-    if (pad.wasPressed('start')) actions.start();
-    if (seat > 0) return;
     const step = Number(pad.wasPressed('rb')) - Number(pad.wasPressed('lb'));
     if (step !== 0) {
       const next = ARENA_KEYS.indexOf(lobby.arena) + step + ARENA_KEYS.length;
@@ -57,6 +61,23 @@ export class PadMenu {
         rules.target = TARGETS[(TARGETS.indexOf(rules.target) + 1) % TARGETS.length];
       });
     }
+  }
+
+  private follow(pad: Pad, seat: number): void {
+    const slot = this.slotOf(seat);
+    if (slot === null) {
+      if (pad.wasPressed('a')) this.join(seat);
+      return;
+    }
+    const turn = Number(pad.wasPressed('right')) - Number(pad.wasPressed('left'));
+    if (turn !== 0) this.nextFighter(slot, turn > 0 ? 1 : -1);
+    if (pad.wasPressed('b')) this.leave(slot);
+    if (pad.wasPressed('start') && this.lan.isInCharge) this.actions.start();
+  }
+
+  private nextFighter(slot: number, direction: 1 | -1): void {
+    this.lan.cycleFighter(slot, direction);
+    this.actions.select(slot);
   }
 
   /** The slot that a controller belongs to, or null if its owner hasn't joined yet. */

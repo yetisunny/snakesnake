@@ -6,7 +6,7 @@ import type { Gamepads } from '../input/gamepads';
 import { SHARED_KEYS, SINGLE_PLAYER_KEYS } from '../input/keyboard';
 import type { TouchControls } from '../input/touch';
 import type { Lan } from '../lobby/lan';
-import type { Lobby, PlayMode, Slot } from '../lobby/lobby';
+import { MAX_LOCAL_HUMANS, type Lobby, type PlayMode, type Slot } from '../lobby/lobby';
 import type { FighterPreviews } from '../render/fighterPreviews';
 import { TARGETS } from '../sim/rules';
 import { byId, find, fromTemplate, onClick, setText } from './dom';
@@ -96,10 +96,17 @@ export class LobbyView {
       byId(id).classList.toggle('active', mode === lobby.mode);
     }
     byId('tab-lan').classList.toggle('hidden-tab', lobby.mode !== 'LAN');
-    byId('solo-count-bar').hidden = lobby.mode !== 'SOLO';
-    byId('mobile-count-row').classList.toggle('hidden-row', lobby.mode !== 'SOLO');
+    byId('solo-count-bar').hidden = lobby.mode === 'LAN';
+    byId('mobile-count-row').classList.toggle('hidden-row', lobby.mode === 'LAN');
+    const local = lobby.mode === 'LOCAL';
+    const count = local ? lobby.localSlots.length : lobby.soloCount;
     for (const button of countButtons()) {
-      button.classList.toggle('active', Number(button.dataset.n) === lobby.soloCount);
+      const n = Number(button.dataset.n);
+      button.classList.toggle('active', n === count);
+      button.hidden = local && n > MAX_LOCAL_HUMANS;
+    }
+    for (const label of document.querySelectorAll<HTMLElement>('.count-label')) {
+      setText(label, local ? 'People' : 'Players');
     }
     // A guest hears only after joining which slot is theirs.
     if (lan.mySlot !== this.mySlot) {
@@ -138,16 +145,24 @@ export class LobbyView {
       byId('mls-sub'),
       `${activeCount}P · ${rules.target ? `To ${rules.target}` : 'Endless'}`,
     );
-    const { count } = this.pads;
-    const connected = count === 1 ? '1 controller connected' : `${count} controllers connected`;
-    setText(
-      byId('pad-hint'),
-      count > 0
-        ? `${connected} · A join · ◀ ▶ fighter · LB RB arena · Y length · Start`
-        : 'Controllers: press any button to connect (up to 4)',
-    );
+    setText(byId('pad-hint'), this.padHint());
     this.renderPlayButton(activeCount);
   };
+
+  private padHint(): string {
+    const { count } = this.pads;
+    if (count === 0) return 'Controllers: press any button to connect (up to 4)';
+    const connected = count === 1 ? '1 controller' : `${count} controllers`;
+    const lead = 'stick to move · A choose · X fighter · Start';
+    switch (this.lobby.mode) {
+      case 'LAN':
+        return `${connected} · ${lead}`;
+      case 'SOLO':
+        return `${connected} · ${lead} · A on another controller for split screen`;
+      case 'LOCAL':
+        return `${connected} · P1: ${lead} · Others: A join, ◀ ▶ fighter, B leave`;
+    }
+  }
 
   private renderPlayButton(activeCount: number): void {
     const { lobby, lan, playButton } = this;
@@ -255,6 +270,7 @@ export class LobbyView {
         : `${label} · or press A on a controller`;
     }
     if (index === this.lan.mySlot) {
+      if (this.touch.mode === 'PADS') return 'Joystick and buttons on screen';
       return this.touch.enabled
         ? 'Swipe to steer · Tap to jump'
         : `${SINGLE_PLAYER_KEYS.label}${this.pads.count > 0 ? ' · or a controller' : ''}`;
@@ -275,8 +291,10 @@ export class LobbyView {
     const { lobby } = this;
     for (const button of countButtons()) {
       button.addEventListener('click', () => {
-        lobby.soloCount = Number(button.dataset.n);
-        lobby.setMode('SOLO');
+        const count = Number(button.dataset.n);
+        if (lobby.mode === 'LOCAL') lobby.localCount = count;
+        else lobby.soloCount = count;
+        lobby.setMode(lobby.mode);
       });
     }
     for (const button of arenaButtons()) {

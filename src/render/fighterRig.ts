@@ -13,6 +13,7 @@ import {
   type Material,
 } from 'three';
 import type { FighterId } from '../config/fighters';
+import { LOW_FUEL } from '../config/tuning';
 
 type Triple = readonly [number, number, number];
 const NO_TURN: Triple = [0, 0, 0];
@@ -44,7 +45,8 @@ interface Blueprint {
   parts: readonly Part[];
   legs: Limbs;
   arms: Limbs;
-  flames: { at: Triple; scale: number; mirrored?: boolean };
+  /** Centre of the jetpack, which is the same for everyone. */
+  pack: Triple;
 }
 
 const box = (w: number, h: number, d: number) => new BoxGeometry(w, h, d);
@@ -60,12 +62,10 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
       { shape: box(0.49, 0.15, 0.32), paint: 'accent', at: [0, 0.92, 0] },
       { shape: new OctahedronGeometry(0.24, 1), paint: 'white', at: [0, 1.4, 0], head: true },
       { shape: box(0.3, 0.11, 0.14), paint: 'glow', at: [0, 1.41, -0.17], head: true },
-      { shape: box(0.38, 0.4, 0.16), paint: 'dark', at: [0, 0.9, 0.22] },
-      { shape: tube(0.06, 0.08, 0.2, 6), paint: 'dark', at: [0.12, 0.68, 0.24], mirrored: true },
     ],
     legs: { radius: 0.085, length: 0.56, paint: 'dark', at: [0.14, 0.58, 0] },
     arms: { radius: 0.065, length: 0.46, paint: 'accent', at: [0.31, 1.08, 0] },
-    flames: { at: [0.12, 0.36, 0.24], scale: 1, mirrored: true },
+    pack: [0, 1.04, 0.28],
   },
   viper: {
     parts: [
@@ -83,16 +83,10 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
         turn: [0, 0, -0.35],
         mirrored: true,
       },
-      {
-        shape: tube(0.11, 0.14, 0.28, 6),
-        paint: 'dark',
-        at: [0, 0.72, 0.42],
-        turn: [Math.PI * 0.32, 0, 0],
-      },
     ],
     legs: { radius: 0.075, length: 0.5, paint: 'dark', at: [0.18, 0.54, 0] },
     arms: { radius: 0.05, length: 0.34, paint: 'accent', at: [0.34, 0.88, -0.05] },
-    flames: { at: [0, 0.44, 0.56], scale: 1.3 },
+    pack: [0, 1.02, 0.45],
   },
   hopper: {
     parts: [
@@ -106,11 +100,10 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
         mirrored: true,
         head: true,
       },
-      { shape: box(0.28, 0.28, 0.16), paint: 'dark', at: [0, 0.84, 0.3] },
     ],
     legs: { radius: 0.1, length: 0.62, paint: 'accent', at: [0.22, 0.62, 0] },
     arms: { radius: 0.06, length: 0.38, paint: 'dark', at: [0.34, 0.92, -0.06] },
-    flames: { at: [0.08, 0.48, 0.32], scale: 0.9, mirrored: true },
+    pack: [0, 1.0, 0.41],
   },
   titan: {
     parts: [
@@ -118,12 +111,10 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
       { shape: box(0.56, 0.28, 0.48), paint: 'accent', at: [0, 0.98, 0] },
       { shape: box(0.34, 0.28, 0.32), paint: 'white', at: [0, 1.4, 0], head: true },
       { shape: box(0.26, 0.09, 0.1), paint: 'glow', at: [0, 1.41, -0.14], head: true },
-      { shape: tube(0.14, 0.14, 0.68, 7), paint: 'white', at: [0.2, 0.96, 0.32], mirrored: true },
-      { shape: tube(0.15, 0.15, 0.14, 7), paint: 'accent', at: [0.2, 0.96, 0.32], mirrored: true },
     ],
     legs: { radius: 0.12, length: 0.56, paint: 'dark', at: [0.2, 0.58, 0] },
     arms: { radius: 0.1, length: 0.52, paint: 'white', at: [0.44, 1.12, 0] },
-    flames: { at: [0.2, 0.38, 0.32], scale: 1.35, mirrored: true },
+    pack: [0, 1.08, 0.36],
   },
   mantis: {
     parts: [
@@ -151,7 +142,7 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
     ],
     legs: { radius: 0.07, length: 0.58, paint: 'dark', at: [0.14, 0.58, 0] },
     arms: { radius: 0.055, length: 0.48, paint: 'accent', at: [0.29, 1.06, 0] },
-    flames: { at: [0, 0.48, 0.26], scale: 1 },
+    pack: [0, 1.04, 0.3],
   },
   astro: {
     parts: [
@@ -159,17 +150,27 @@ const BLUEPRINTS: Readonly<Record<FighterId, Blueprint>> = {
       { shape: new IcosahedronGeometry(0.28, 1), paint: 'white', at: [0, 1.38, 0], head: true },
       { shape: new IcosahedronGeometry(0.22, 1), paint: 'glow', at: [0, 1.38, -0.12], head: true },
       { shape: box(1.18, 0.06, 0.34), paint: 'accent', at: [0, 1.02, 0.24] },
-      { shape: box(0.34, 0.42, 0.2), paint: 'dark', at: [0, 0.92, 0.24] },
     ],
     legs: { radius: 0.085, length: 0.54, paint: 'white', at: [0.14, 0.56, 0] },
     arms: { radius: 0.065, length: 0.44, paint: 'accent', at: [0.32, 1.04, 0] },
-    flames: { at: [0.1, 0.46, 0.26], scale: 1.05, mirrored: true },
+    pack: [0, 1.02, 0.38],
   },
 };
 
 /** Height of the neck. */
 const NECK = 1.18;
-const FLAME = cone(0.08, 0.52, 6).rotateX(Math.PI);
+const FLAME = cone(0.07, 0.44, 6).rotateX(Math.PI);
+
+/** The tank is a dark core with the fuel around it, so its level shows without any glass. */
+const TANK_HEIGHT = 0.46;
+const TANK = tube(0.115, 0.115, TANK_HEIGHT, 8);
+/** Stands on Y = 0, so that it empties from the top. */
+const FUEL = tube(0.14, 0.14, TANK_HEIGHT, 8).translate(0, TANK_HEIGHT / 2, 0);
+const TANK_CAP = tube(0.11, 0.155, 0.07, 8);
+const THRUSTER = tube(0.05, 0.075, 0.26, 6);
+const THRUSTER_AT: Triple = [0.19, -0.13, 0];
+const FUEL_COLOR = 0xffc02e;
+const LOW_FUEL_COLOR = 0xff3b4e;
 
 type Pair<T> = [left: T, right: T];
 
@@ -189,6 +190,8 @@ export interface FighterRig {
   legs: Pair<Limb>;
   arms: Pair<Limb>;
   flames: Mesh[];
+  /** Fills the tank on the back up to this percentage. */
+  setFuel: (percent: number) => void;
   dispose: () => void;
 }
 
@@ -206,7 +209,8 @@ export function buildFighterRig(id: FighterId, color: number): FighterRig {
     dark: new MeshLambertMaterial({ color: 0x263142, flatShading: true }),
   };
   const fire = new MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.92 });
-  const { parts, legs, arms, flames } = BLUEPRINTS[id];
+  const fuelPaint = new MeshBasicMaterial({ color: FUEL_COLOR });
+  const { parts, legs, arms, pack } = BLUEPRINTS[id];
   const root = new Group();
   const body = new Group();
   const head = new Group();
@@ -263,6 +267,27 @@ export function buildFighterRig(id: FighterId, color: number): FighterRig {
     return [limb(-1), limb(1)];
   };
 
+  const jetpack = new Group();
+  jetpack.position.set(...pack);
+  body.add(jetpack);
+  const attach = (shape: BufferGeometry, paint: Material, [x, y, z]: Triple): Mesh => {
+    const mesh = new Mesh(shape, paint);
+    mesh.position.set(x, y, z);
+    jetpack.add(mesh);
+    return mesh;
+  };
+  attach(TANK, paints.dark, [0, 0, 0]);
+  attach(TANK_CAP, paints.white, [0, TANK_HEIGHT / 2 + 0.03, 0]);
+  attach(TANK_CAP, paints.white, [0, -TANK_HEIGHT / 2 - 0.03, 0]).rotation.x = Math.PI;
+  const fuel = attach(FUEL, fuelPaint, [0, -TANK_HEIGHT / 2, 0]);
+  const flames = [1, -1].map((side) => {
+    const [x, y, z] = THRUSTER_AT;
+    attach(THRUSTER, paints.accent, [x * side, y, z]);
+    const flame = attach(FLAME, fire, [x * side, y - 0.33, z]);
+    flame.visible = false;
+    return flame;
+  });
+
   return {
     root,
     body,
@@ -270,16 +295,14 @@ export function buildFighterRig(id: FighterId, color: number): FighterRig {
     eyes,
     legs: addLimbs(legs, 'foot'),
     arms: addLimbs(arms, 'hand'),
-    flames: (flames.mirrored ? [1, -1] : [1]).map((side) => {
-      const flame = new Mesh(FLAME, fire);
-      flame.position.set(flames.at[0] * side, flames.at[1], flames.at[2]);
-      flame.scale.setScalar(flames.scale);
-      flame.visible = false;
-      body.add(flame);
-      return flame;
-    }),
+    flames,
+    setFuel: (percent) => {
+      fuel.visible = percent > 0;
+      fuel.scale.y = Math.max(0.01, percent / 100);
+      fuelPaint.color.setHex(percent <= LOW_FUEL ? LOW_FUEL_COLOR : FUEL_COLOR);
+    },
     dispose: () => {
-      for (const item of [...Object.values(paints), fire, ...limbShapes]) item.dispose();
+      for (const item of [...Object.values(paints), fire, fuelPaint, ...limbShapes]) item.dispose();
     },
   };
 }

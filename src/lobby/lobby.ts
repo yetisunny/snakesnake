@@ -35,7 +35,7 @@ export interface LobbySnapshot {
 export const NAME_LENGTH = 10;
 
 /** How many people can share one keyboard. */
-const MAX_LOCAL_HUMANS = 4;
+export const MAX_LOCAL_HUMANS = 4;
 
 /** Who plays, where, and by which rules. The screen redraws from this whenever it changes. */
 export class Lobby {

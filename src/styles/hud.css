@@ -204,13 +204,13 @@
   color: var(--accent);
 }
 
-#btn-mute .ico-muted {
+#btn-sound .ico-muted {
   display: none;
 }
-#btn-mute.is-muted .ico-sound {
+#btn-sound.is-muted .ico-sound {
   display: none;
 }
-#btn-mute.is-muted .ico-muted {
+#btn-sound.is-muted .ico-muted {
   display: inline-block;
   color: var(--muted);
 }

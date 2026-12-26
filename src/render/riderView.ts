@@ -136,6 +136,7 @@ export class RiderView {
       boosted: state.boost > 0,
       cheering: this.cheering,
     });
+    this.rig.setFuel(state.fuel);
     for (const flame of flames) {
       flame.visible = state.thrusting;
       flame.scale.y = 0.75 + Math.random() * 0.65;

@@ -1,97 +1,153 @@
 import type { MatchEvent } from '../sim/match';
+import { createFade } from './fade';
+import { Music } from './music';
+import { loadSoundSettings, saveSoundSettings, type SoundSettings } from './soundSettings';
 
 interface Tone {
   frequency: number;
   seconds: number;
-  type?: OscillatorType;
+  type?: 'sine' | 'triangle';
   volume?: number;
   delay?: number;
   /** Glides to this frequency. */
   to?: number;
 }
 
+/** A soft burst of noise, for whatever breaks or lands. */
+interface Puff {
+  seconds: number;
+  volume: number;
+  /** Everything above this frequency is taken out. */
+  below: number;
+  delay?: number;
+}
+
+/** Tones that sound good together in any order, as several events often happen at once. */
+const NOTES = { C4: 261.6, E4: 329.6, G4: 392, A4: 440, C5: 523.3, E5: 659.3, G5: 784, C6: 1046.5 };
+/** Sharp edges above this frequency are what makes a sound harsh. */
+const BRIGHTEST = 2600;
+
 /** All sounds are synthesized, so there are no audio files to load. */
 export class Sound {
-  muted = false;
+  readonly settings = loadSoundSettings();
   private context: AudioContext | null = null;
+  /** Everything but the music goes through here. */
+  private output: GainNode | null = null;
+  private noise: AudioBuffer | null = null;
   private jet: GainNode | null = null;
+  private music: Music | null = null;
+  private leftFoot = false;
 
   /** Browsers only allow sound after a tap or key press, so call this from one. */
   unlock(): void {
     if (!this.context) {
       this.context = new AudioContext();
-      this.jet = createJetNoise(this.context);
+      const mix = createOutput(this.context);
+      this.output = new GainNode(this.context, { gain: this.settings.effects });
+      this.output.connect(mix);
+      this.noise = createNoise(this.context);
+      this.jet = createJet(this.context, this.noise, this.output);
+      this.music = new Music(this.context, mix);
     }
     if (this.context.state === 'suspended') void this.context.resume();
   }
 
+  set(change: Partial<SoundSettings>): void {
+    Object.assign(this.settings, change);
+    saveSoundSettings(this.settings);
+    if (this.output) this.output.gain.value = this.settings.effects;
+  }
+
   click(up = true): void {
-    this.play({ frequency: up ? 540 : 480, seconds: 0.06, type: 'triangle', volume: 0.08 });
+    this.play({ frequency: up ? NOTES.E5 : NOTES.C5, seconds: 0.09, volume: 0.06 });
+  }
+
+  /** Keeps the music going. Call every frame. */
+  update(): void {
+    const { music, muted } = this.settings;
+    if (this.context?.state === 'running') this.music?.update(muted ? 0 : music);
+  }
+
+  /** One foot on the ground, barely louder than nothing, and never twice the same. */
+  footstep(): void {
+    this.leftFoot = !this.leftFoot;
+    const pitch = (this.leftFoot ? 1 : 0.86) * between(0.82, 1.2);
+    const weight = between(0.6, 1.25);
+    const delay = between(0, 0.022);
+    this.play({ frequency: 105 * pitch, seconds: 0.07, volume: 0.0165 * weight, delay, to: 60 });
+    this.puff({
+      seconds: between(0.05, 0.095),
+      volume: 0.068 * weight,
+      below: 850 * pitch * between(0.75, 1.35),
+      delay,
+    });
   }
 
   /** Sets the jetpack roar to the number of riders flying. */
   setJets(count: number): void {
     if (!this.context || !this.jet) return;
-    const volume = !this.muted && count > 0 ? Math.min(0.14, 0.065 + count * 0.025) : 0.0001;
-    this.jet.gain.setTargetAtTime(volume, this.context.currentTime, 0.04);
+    const volume =
+      !this.settings.muted && count > 0 ? Math.min(0.07, 0.035 + count * 0.01) : 0.0001;
+    this.jet.gain.setTargetAtTime(volume, this.context.currentTime, 0.09);
   }
 
   react(event: MatchEvent): void {
     switch (event.kind) {
       case 'count':
-        this.play({ frequency: 440, seconds: 0.12, volume: 0.12 });
+        this.play({ frequency: NOTES.G4, seconds: 0.22, volume: 0.13 });
         break;
       case 'go':
-        this.play({ frequency: 880, seconds: 0.22, type: 'triangle', volume: 0.15 });
+        this.play(
+          { frequency: NOTES.C5, seconds: 0.4, volume: 0.11 },
+          { frequency: NOTES.G5, seconds: 0.45, volume: 0.08 },
+        );
         break;
       case 'jump':
-        this.play({ frequency: 220, seconds: 0.18, volume: 0.12, to: 560 });
+        this.play({ frequency: 240, seconds: 0.17, volume: 0.08, to: 430 });
         break;
       case 'land':
-        this.play({ frequency: 125, seconds: 0.1, type: 'triangle', volume: 0.1, to: 48 });
+        this.play({ frequency: 120, seconds: 0.12, volume: 0.12, to: 62 });
         break;
       case 'capture':
         this.play(
-          { frequency: 320, seconds: 0.24, volume: 0.13, to: 640 },
-          { frequency: 480, seconds: 0.26, type: 'triangle', volume: 0.1, delay: 0.05, to: 960 },
+          { frequency: NOTES.C4, seconds: 0.35, volume: 0.09, to: NOTES.G4 },
+          { frequency: NOTES.E5, seconds: 0.4, volume: 0.06, delay: 0.1 },
         );
         break;
-      case 'callout': {
-        const [low, high] = event.under ? [520, 780] : [660, 990];
-        this.play(
-          { frequency: low, seconds: 0.12, volume: 0.1, to: low * 1.45 },
-          { frequency: high, seconds: 0.14, type: 'triangle', delay: 0.06, to: high * 1.33 },
-        );
-        break;
-      }
       case 'crash':
         this.play(
-          { frequency: 150, seconds: 0.34, type: 'sawtooth', volume: 0.16, to: 38 },
-          { frequency: 95, seconds: 0.28, type: 'square', volume: 0.11, delay: 0.04, to: 30 },
+          { frequency: 150, seconds: 0.42, volume: 0.24, to: 46 },
+          { frequency: NOTES.E4, seconds: 0.34, type: 'triangle', volume: 0.06, to: 130 },
         );
+        this.puff({ seconds: 0.45, volume: 0.3, below: 900 });
         break;
       case 'pickup':
         this.play(
-          { frequency: 520, seconds: 0.1, type: 'triangle', volume: 0.12, to: 780 },
-          { frequency: 780, seconds: 0.16, type: 'triangle', delay: 0.07, to: 1240 },
+          { frequency: NOTES.C5, seconds: 0.18, volume: 0.08 },
+          { frequency: NOTES.G5, seconds: 0.2, volume: 0.07, delay: 0.07 },
+          { frequency: NOTES.C6, seconds: 0.34, volume: 0.05, delay: 0.14 },
         );
         break;
       case 'hazard':
-        this.play({ frequency: 300, seconds: 0.5, type: 'triangle', volume: 0.1, to: 620 });
+        this.play(
+          { frequency: NOTES.A4, seconds: 0.3, volume: 0.06 },
+          { frequency: NOTES.E4, seconds: 0.45, volume: 0.07, delay: 0.16 },
+        );
         break;
       case 'erupt':
-        this.play(
-          { frequency: 120, seconds: 0.4, type: 'sawtooth', volume: 0.13, to: 40 },
-          { frequency: 240, seconds: 0.14, type: 'square', volume: 0.05, to: 70 },
-        );
+        this.play({ frequency: 110, seconds: 0.45, volume: 0.2, to: 42 });
+        this.puff({ seconds: 0.5, volume: 0.22, below: 620 });
         break;
       case 'over':
         this.play(
-          { frequency: 523, seconds: 0.14, type: 'triangle', volume: 0.12, delay: 0.04 },
-          { frequency: 659, seconds: 0.16, type: 'triangle', volume: 0.12, delay: 0.14 },
-          { frequency: 784, seconds: 0.24, type: 'triangle', volume: 0.14, delay: 0.24 },
+          { frequency: NOTES.C5, seconds: 0.4, volume: 0.09, delay: 0.04 },
+          { frequency: NOTES.E5, seconds: 0.45, volume: 0.09, delay: 0.16 },
+          { frequency: NOTES.G5, seconds: 0.5, volume: 0.08, delay: 0.28 },
+          { frequency: NOTES.C6, seconds: 0.8, volume: 0.05, delay: 0.42 },
         );
         break;
+      // Passing over or under a trail happens too often for a sound.
+      case 'callout':
       case 'finish':
       case 'spawn':
         break;
@@ -99,38 +155,87 @@ export class Sound {
   }
 
   private play(...tones: Tone[]): void {
-    const { context } = this;
-    if (this.muted || !context) return;
-    for (const { frequency, seconds, type = 'sine', volume = 0.09, delay = 0, to } of tones) {
+    const { context, output } = this;
+    if (this.settings.muted || !context || !output) return;
+    // The same sound again and again tires less when it is never quite the same.
+    const drift = 0.98 + Math.random() * 0.04;
+    for (const { frequency, seconds, type = 'sine', volume = 0.08, delay = 0, to } of tones) {
       const start = context.currentTime + delay;
       const end = start + seconds;
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      oscillator.type = type;
-      oscillator.frequency.setValueAtTime(frequency, start);
-      if (to) oscillator.frequency.exponentialRampToValueAtTime(to, end);
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.linearRampToValueAtTime(volume, start + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.001, end);
-      oscillator.connect(gain).connect(context.destination);
+      const oscillator = new OscillatorNode(context, { type, frequency: frequency * drift });
+      oscillator.frequency.setValueAtTime(frequency * drift, start);
+      if (to) oscillator.frequency.exponentialRampToValueAtTime(to * drift, end);
+      oscillator.connect(createFade(context, volume, start, end)).connect(output);
       oscillator.start(start);
-      oscillator.stop(end + 0.02);
+      oscillator.stop(end);
     }
+  }
+
+  private puff({ seconds, volume, below, delay = 0 }: Puff): void {
+    const { context, output, noise } = this;
+    if (this.settings.muted || !context || !output || !noise) return;
+    const start = context.currentTime + delay;
+    const end = start + seconds;
+    const source = new AudioBufferSourceNode(context, { buffer: noise, loop: true });
+    const filter = new BiquadFilterNode(context, { type: 'lowpass', frequency: below, Q: 0.3 });
+    filter.frequency.setValueAtTime(below, start);
+    filter.frequency.exponentialRampToValueAtTime(120, end);
+    source
+      .connect(filter)
+      .connect(createFade(context, volume, start, end))
+      .connect(output);
+    source.start(start, Math.random());
+    source.stop(end);
   }
 }
 
-function createJetNoise(context: AudioContext): GainNode {
-  const buffer = context.createBuffer(1, context.sampleRate, context.sampleRate);
+function between(low: number, high: number): number {
+  return low + Math.random() * (high - low);
+}
+
+/** Everything goes through here: it rounds off the sound, adds a faint echo and evens out peaks. */
+function createOutput(context: AudioContext): AudioNode {
+  const input = new BiquadFilterNode(context, { type: 'lowpass', frequency: BRIGHTEST, Q: 0.3 });
+  const echo = new DelayNode(context, { delayTime: 0.13 });
+  const echoVolume = new GainNode(context, { gain: 0.2 });
+  const limiter = new DynamicsCompressorNode(context, {
+    threshold: -16,
+    knee: 18,
+    ratio: 5,
+    attack: 0.005,
+    release: 0.2,
+  });
+  input.connect(limiter).connect(context.destination);
+  input.connect(echo).connect(echoVolume).connect(limiter);
+  echoVolume.connect(echo);
+  return input;
+}
+
+/** Brown noise: like wind, where plain white noise would hiss. */
+function createNoise(context: AudioContext): AudioBuffer {
+  const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
   const samples = buffer.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+  let level = 0;
+  for (let i = 0; i < samples.length; i++) {
+    level = (level + (Math.random() * 2 - 1) * 0.02) / 1.02;
+    samples[i] = level * 3.5;
+  }
+  // Leads the end back to the beginning, so that the loop has no tick.
+  const seam = Math.round(context.sampleRate * 0.05);
+  const jump = samples[samples.length - 1] - samples[0];
+  for (let i = 0; i < seam; i++) samples[samples.length - seam + i] -= (jump * (i + 1)) / seam;
+  return buffer;
+}
+
+function createJet(context: AudioContext, buffer: AudioBuffer, output: AudioNode): GainNode {
   const noise = new AudioBufferSourceNode(context, { buffer, loop: true });
-  const band = new BiquadFilterNode(context, { type: 'bandpass', frequency: 560, Q: 0.85 });
-  const hum = new OscillatorNode(context, { type: 'sawtooth', frequency: 88 });
-  const humVolume = new GainNode(context, { gain: 0.2 });
+  const rush = new BiquadFilterNode(context, { type: 'lowpass', frequency: 700, Q: 0.3 });
+  const hum = new OscillatorNode(context, { type: 'sine', frequency: 82 });
+  const humVolume = new GainNode(context, { gain: 0.22 });
   const volume = new GainNode(context, { gain: 0.0001 });
-  noise.connect(band).connect(volume);
+  noise.connect(rush).connect(volume);
   hum.connect(humVolume).connect(volume);
-  volume.connect(context.destination);
+  volume.connect(output);
   noise.start();
   hum.start();
   return volume;

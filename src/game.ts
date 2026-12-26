@@ -9,6 +9,7 @@ import { isRoomCode, Lan } from './lobby/lan';
 import { Lobby, type PlayMode } from './lobby/lobby';
 import { champion, scoreEvent, startRoundScores } from './lobby/scores';
 import { ArenaView } from './render/arenaView';
+import { STRIDE } from './render/fighterAnimation';
 import { Effects } from './render/effects';
 import { FighterPreviews } from './render/fighterPreviews';
 import { GraphicsSetting } from './render/graphicsSetting';
@@ -28,6 +29,8 @@ import { LanPanel } from './ui/lanPanel';
 import { LobbyView } from './ui/lobbyView';
 import { QrDialog } from './ui/qr';
 import { RoundOver } from './ui/roundOver';
+import { PadFocus } from './ui/padFocus';
+import { SoundPanel } from './ui/soundPanel';
 import { PadMenu } from './ui/padMenu';
 import { keepScreenOn } from './ui/wakeLock';
 
@@ -35,6 +38,8 @@ const CHASE_FOV = 62;
 const ORBIT_FOV = 45;
 /** How long the results are shown before a controller can skip them. */
 const RESULTS_LOCK_MS = 1_200;
+/** Each half swing of the legs puts a foot down. */
+const FOOTSTEP_DISTANCE = Math.PI / STRIDE;
 const CAM_FPS = { LOW: 24, HIGH: 30 } as const;
 const FULL_SCREEN: Viewport['area'] = [0, 0, 1, 1];
 const SPLIT_SCREENS: Record<number, readonly Viewport['area'][]> = {
@@ -67,6 +72,10 @@ export class Game {
   private readonly traps: Traps;
   private readonly actionCams = new ActionCams((slot) => {
     this.watch(slot);
+  });
+  private readonly soundPanel = new SoundPanel(this.sound, () => {
+    if (this.pausedForSound && this.paused) this.togglePause();
+    this.pausedForSound = false;
   });
   private readonly roundOver = new RoundOver();
   private readonly deathScreen = new DeathScreen(() => {
@@ -107,7 +116,10 @@ export class Game {
     },
     this.previews,
   );
-  private readonly padMenu = new PadMenu(this.pads, this.lobby, this.lan, {
+  private readonly padFocus = new PadFocus(() => {
+    this.sound.click(true);
+  });
+  private readonly padMenu = new PadMenu(this.pads, this.padFocus, this.lobby, this.lan, {
     playTogether: (people) => {
       this.lobby.localCount = people;
       this.lobby.setMode('LOCAL');
@@ -126,10 +138,13 @@ export class Game {
   private scene: MatchScene | null = null;
   private round = 1;
   private paused = false;
+  private pausedForSound = false;
   private wholeArena = false;
   private spectated: number | null = null;
   private resultText = '';
   private resultsAt = 0;
+  /** How far each rider of this device has run since their last footstep. */
+  private readonly strides = new Map<number, number>();
   private lastFrame = performance.now();
   private readonly fps = { frames: 0, since: performance.now() };
 
@@ -329,6 +344,9 @@ export class Game {
     if (!this.match) return;
     this.resultsAt = performance.now();
     this.roundOver.show(this.match, this.lobby.slots, this.resultText, this.lan.isInCharge);
+    // A guest who is still pressing jump shouldn't leave the room by accident.
+    if (this.pads.latest && this.lan.isInCharge) this.padFocus.show(this.roundOver.overlay);
+    else this.padFocus.hide();
   }
 
   /** Over the whole screen, or over the part of whoever crashed when it is split. */
@@ -464,17 +482,27 @@ export class Game {
       this.padMenu.update();
       return;
     }
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
     for (const pad of this.pads.seats) {
+      if (dialog) {
+        if (pad) this.padFocus.update(dialog, pad);
+        continue;
+      }
       // One of the others may have just left the match.
       const phase = this.currentPhase();
       if (!pad || !phase) continue;
       const over = phase === 'OVER';
       // Not at once, as people are still jumping when a round ends.
-      const next = over && performance.now() - this.resultsAt > RESULTS_LOCK_MS;
-      if (next && (pad.wasPressed('a') || pad.wasPressed('start'))) this.nextRound();
+      const ready = this.roundOver.isOpen && performance.now() - this.resultsAt > RESULTS_LOCK_MS;
+      if (ready && pad.wasPressed('start')) this.nextRound();
+      else if (ready && !pad.wasPressed('back')) this.padFocus.update(this.roundOver.overlay, pad);
       else if (pad.wasPressed('start') && !over) this.togglePause();
       else if (pad.wasPressed('back') && (over || this.paused)) this.exitMatch();
-      else if (pad.wasPressed('y') && this.mySlots.length === 1) this.toggleWholeArena();
+      else if (pad.wasPressed('x') && this.paused) {
+        this.openSoundPanel();
+        this.padFocus.show(byId('sound-dialog'));
+        return;
+      } else if (pad.wasPressed('y') && this.mySlots.length === 1) this.toggleWholeArena();
     }
   }
 
@@ -483,8 +511,18 @@ export class Game {
     if (this.lobby.mode === 'LAN' || !this.match || this.match.phase === 'OVER') return;
     this.paused = !this.paused;
     this.hud.showNotice(
-      this.paused ? `${reason} · Start or P to go on, Back or Esc to stop` : null,
+      this.paused
+        ? `${reason} · Start or P to go on, Back or Esc to stop${this.pads.count > 0 ? ', X for sound' : ''}`
+        : null,
     );
+  }
+
+  private openSoundPanel(): void {
+    if (this.match && !this.paused) {
+      this.togglePause();
+      this.pausedForSound = this.paused;
+    }
+    this.soundPanel.open();
   }
 
   // --- Drawing ---
@@ -518,11 +556,12 @@ export class Game {
     requestAnimationFrame(this.frame);
     const elapsed = Math.max(0, now - this.lastFrame) / 1000;
     this.lastFrame = now;
+    this.readPads();
+    this.sound.update();
     // Leave the processor to the QR scanner.
-    if (!this.match && document.querySelector('dialog[open]')) return;
+    if (!this.match && document.querySelector('#scan-dialog[open]')) return;
     this.countFrame(now);
     const dt = Math.min(elapsed, MAX_FRAME);
-    this.readPads();
     const { match, scene } = this;
 
     if (match && scene) {
@@ -531,6 +570,7 @@ export class Game {
       if (match.phase === 'PLAYING') this.graphics.measure(elapsed);
       const flying = match.entrants.filter((e) => e.alive && e.state.thrusting).length;
       this.sound.setJets(match.phase === 'PLAYING' ? flying : 0);
+      if (match.phase === 'PLAYING' && !this.paused) this.playFootsteps(match, dt);
       scene.update(dt);
       const { mySlots } = this;
       const me = match.entrant(mySlots[0]);
@@ -564,6 +604,17 @@ export class Game {
     this.effects.update(dt);
     this.stage.render(dt, this.viewports);
   };
+
+  /** Only of the people at this device: six riders at once would be a drum roll. */
+  private playFootsteps(match: Match, dt: number): void {
+    for (const slot of this.mySlots) {
+      const rider = match.entrant(slot);
+      const running = rider?.alive && rider.state.grounded;
+      const distance = running ? (this.strides.get(slot) ?? 0) + rider.state.vel.length() * dt : 0;
+      if (distance >= FOOTSTEP_DISTANCE) this.sound.footstep();
+      this.strides.set(slot, distance % FOOTSTEP_DISTANCE);
+    }
+  }
 
   private countFrame(now: number): void {
     this.fps.frames++;
@@ -603,10 +654,11 @@ export class Game {
       this.lobbyView.render();
       this.updateView();
     });
-    onClick('btn-mute', () => {
-      this.sound.muted = !this.sound.muted;
-      byId('btn-mute').classList.toggle('is-muted', this.sound.muted);
-    });
+    for (const id of ['btn-sound', 'opt-sound']) {
+      onClick(id, () => {
+        this.openSoundPanel();
+      });
+    }
     for (const id of ['btn-hud-gfx', 'opt-gfx']) {
       onClick(id, () => {
         this.graphics.toggle();

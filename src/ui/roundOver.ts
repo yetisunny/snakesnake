@@ -9,7 +9,7 @@ const CONFETTI = { HIGH: 44, LOW: 14 };
 
 /** The result of a round, with the leaderboard so far. */
 export class RoundOver {
-  private readonly overlay = byId('round-overlay');
+  readonly overlay = byId('round-overlay');
   private readonly confetti = byId('confetti');
   private readonly table = byId('podium-body');
   private readonly reveal = new StandingsReveal(this.table);
@@ -17,6 +17,10 @@ export class RoundOver {
   constructor() {
     byId('score-rules').textContent =
       `Outlive a rival +${POINTS.outlive} · KO +${POINTS.ko} · Win the round +${POINTS.win}`;
+  }
+
+  get isOpen(): boolean {
+    return !this.overlay.classList.contains('hidden');
   }
 
   show(match: Match, slots: readonly Slot[], text: string, canContinue: boolean): void {

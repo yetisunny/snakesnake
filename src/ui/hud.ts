@@ -1,3 +1,4 @@
+import { LOW_FUEL } from '../config/tuning';
 import { PLAYER_COLORS } from '../config/players';
 import { HAZARDS } from '../config/hazards';
 import { BOOST_SECONDS, POWER_UPS } from '../config/powerUps';
@@ -6,7 +7,6 @@ import type { Entrant, Match, MatchEvent } from '../sim/match';
 import { byId, find, fromTemplate, setText } from './dom';
 import { pop } from './motion';
 
-const LOW_FUEL = 22;
 const MAX_NEWS = 4;
 const NEWS_MS = 4_200;
 const CALLOUT_MS = 750;
