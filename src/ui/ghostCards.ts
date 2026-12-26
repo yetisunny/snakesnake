@@ -10,6 +10,8 @@ export interface GhostCard {
   area: Viewport['area'];
   /** What to press for the ghost and for the power, or null if they have to tap. */
   keys: { ghost: string; power: string } | null;
+  /** Whether this person chooses on their phone, and only sees the card here. */
+  elsewhere: boolean;
   /** From 0 to 1, at which they may choose. */
   charge: number;
   /** Whether catching someone brings a ghost back to life. */
@@ -39,7 +41,7 @@ export class GhostCards {
   }
 
   private show(ghost: GhostCard): void {
-    const { entrant, area, charge, keys } = ghost;
+    const { entrant, area, charge, keys, elsewhere } = ghost;
     const { slot, spent, power } = entrant;
     const card = this.cards.get(slot) ?? this.create(slot, area);
     setText(find(card, '.ghost-goal'), goalOf(ghost));
@@ -47,8 +49,9 @@ export class GhostCards {
     find(card, '.ghost-charge i').style.scale = `${charge} 1`;
 
     const choice = find(card, '.ghost-choice');
-    if (choice.hidden !== (power === null)) choice.hidden = power === null;
-    if (power === null) return;
+    const hidden = power === null || elsewhere;
+    if (choice.hidden !== hidden) choice.hidden = hidden;
+    if (hidden) return;
     const { name, hint, color } = CHAOS[power];
     const button = find(card, '.ghost-power');
     setText(find(button, 'b'), name);
@@ -69,10 +72,11 @@ export class GhostCards {
   }
 }
 
-function goalOf({ entrant: { ghost, spent, power, state }, charge, canReturn }: GhostCard): string {
+function goalOf({ entrant, charge, canReturn, elsewhere }: GhostCard): string {
+  const { ghost, spent, power, state } = entrant;
   if (ghost && state.snag > 0) return 'Stuck! Jump over trails instead';
   if (ghost) return canReturn ? 'Cut someone off to come back to life!' : 'Haunt them!';
   if (spent) return 'Out until the next round';
-  if (power) return 'Choose one!';
+  if (power) return elsewhere ? 'Choose on your phone!' : 'Choose one!';
   return `Your spirit wakes up in ${Math.max(1, Math.ceil((1 - charge) * GHOST_CHARGE_SECONDS))}`;
 }

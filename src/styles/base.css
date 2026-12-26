@@ -67,6 +67,8 @@ body {
   height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
+  /* Scrolling is fine, but no zooming: iPhones ignore that part of the viewport tag. */
+  touch-action: pan-x pan-y;
   background: var(--bg);
   color: var(--text);
   font-family: 'Nunito', system-ui, sans-serif;
@@ -122,40 +124,21 @@ button {
   touch-action: none;
 }
 
-/* Dynamic Split-Screen Dividers */
-#split-v,
-#split-h {
+/* The parts of a split screen */
+.split-frames > div {
   position: fixed;
   z-index: 5;
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.2s ease;
+  border: 0.75px solid rgba(255, 255, 255, 0.2);
 }
-#split-v {
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 1.5px;
-  transform: translateX(-50%);
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.04),
-    rgba(255, 255, 255, 0.32),
-    rgba(255, 255, 255, 0.04)
-  );
-}
-#split-h {
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 1.5px;
-  transform: translateY(-50%);
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.04),
-    rgba(255, 255, 255, 0.32),
-    rgba(255, 255, 255, 0.04)
-  );
+.split-frames b {
+  position: absolute;
+  left: 14px;
+  bottom: 10px;
+  font-family: var(--display);
+  /* To be read from the couch. */
+  font-size: clamp(1.1rem, 2.6vw, 2.8rem);
+  text-shadow: 0 2px 6px rgba(13, 10, 36, 0.9);
 }
 
 #fps-badge {

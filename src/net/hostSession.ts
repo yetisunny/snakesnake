@@ -1,5 +1,5 @@
 import { MAX_PLAYERS } from '../config/players';
-import { cleanName, type Lobby } from '../lobby/lobby';
+import { captainOf, cleanName, type Lobby } from '../lobby/lobby';
 import { BotController } from '../sim/bot';
 import type { Controller, LocalMatch } from '../sim/localMatch';
 import type { MatchEvent } from '../sim/match';
@@ -20,6 +20,8 @@ import {
 import { randomId } from './randomId';
 
 const SNAPSHOT_SECONDS = 1 / 30;
+/** For phones that are only a controller, and show no more than their fuel. */
+const PARTY_SNAPSHOT_SECONDS = 1 / 15;
 const HEARTBEAT_MS = 1_000;
 const HELLO_TIMEOUT_MS = 8_000;
 const SILENCE_TIMEOUT_MS = 6_000;
@@ -43,6 +45,8 @@ interface Seat {
 
 /** The host's side of a LAN room: who sits where, and what everyone gets to know. */
 export class HostSession {
+  /** The captain of a party wants to start, or go on. */
+  onGo: () => void = () => undefined;
   private readonly seats = new Map<string, Seat>();
   private readonly heartbeat: ReturnType<typeof setInterval>;
   private match: LocalMatch | null = null;
@@ -85,6 +89,7 @@ export class HostSession {
     this.trailPoints = [];
     this.sinceSnapshot = 0;
     match.onTrailPoint = (slot, path, point) => {
+      if (this.lobby.party) return;
       this.trailPoints.push(...packTrailPoint(trailKey(slot, path), point));
     };
     for (const seat of this.seats.values()) seat.inputs.reset();
@@ -109,8 +114,9 @@ export class HostSession {
     const { match } = this;
     if (!match || (match.phase !== 'PLAYING' && match.phase !== 'SLOW_MOTION')) return;
     this.sinceSnapshot += dt;
-    if (this.sinceSnapshot < SNAPSHOT_SECONDS) return;
-    this.sinceSnapshot %= SNAPSHOT_SECONDS;
+    const interval = this.lobby.party ? PARTY_SNAPSHOT_SECONDS : SNAPSHOT_SECONDS;
+    if (this.sinceSnapshot < interval) return;
+    this.sinceSnapshot %= interval;
 
     const { round } = match.setup;
     if (this.trailPoints.length > 0) {
@@ -124,6 +130,13 @@ export class HostSession {
       .map(({ slot, state }) => packRider(slot, state));
     const snapshot = { round, time: Math.round(match.clock * 1000) / 1000, acks, riders };
     this.broadcast({ t: 'snapshot', snapshot }, 'fast');
+  }
+
+  /** Between rounds, frees the places of people who are not coming back. */
+  releaseGone(): void {
+    for (const seat of [...this.seats.values()]) {
+      if (!seat.link && Date.now() >= seat.releaseAt) this.release(seat);
+    }
   }
 
   setPaused(paused: boolean): void {
@@ -230,6 +243,7 @@ export class HostSession {
       const statuses = entrants.map(({ status }) => status);
       const resume = { clock, entrants: statuses, items, hazards, chaos };
       this.send(seat, { t: 'start', setup, resume });
+      if (this.lobby.party) return;
       // Points still waiting in `trailPoints` go to everyone later, so leave them out here.
       const waiting = countByTrail(this.trailPoints);
       const history = entrants.flatMap(({ slot, paths }) =>
@@ -272,6 +286,16 @@ export class HostSession {
         });
         break;
       }
+      case 'choose':
+        if (seat.slot !== captainOf(this.lobby.slots) || !this.lobby.party) break;
+        this.lobby.update((lobby) => {
+          lobby.arena = message.choice.arena;
+          lobby.rules.target = message.choice.target;
+        });
+        break;
+      case 'go':
+        if (seat.slot === captainOf(this.lobby.slots) && this.lobby.party) this.onGo();
+        break;
       case 'bye':
         this.removeGuest(seat);
         break;

@@ -8,12 +8,13 @@ import {
 } from '../net/guestSession';
 import { HostSession } from '../net/hostSession';
 import type { Link } from '../net/link';
+import type { Choice } from '../net/protocol';
 import { hostOnline, joinOnline, type RoomStatus } from '../net/onlineLink';
 import { randomId } from '../net/randomId';
 import type { RemoteMatch } from '../net/remoteMatch';
 import { hostTabs, joinTab } from '../net/tabLink';
 import type { RiderInput } from '../sim/rider';
-import { cleanName, type Lobby } from './lobby';
+import { captainOf, cleanName, type Lobby } from './lobby';
 
 /** No I, O, 0 or 1, which are easy to mix up when read aloud. */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -26,8 +27,10 @@ export type LanState =
   | { view: 'connecting'; code: string | null; again: boolean }
   | { view: 'joined'; ping: number };
 
-/** What the rest of the game does when the host decides something. */
-export interface GuestEvents {
+/** What the rest of the game does when someone else decides something. */
+export interface RoomEvents {
+  /** Only for the big screen of a party: its captain wants to start, or go on. */
+  onGo: () => void;
   onStart: (match: RemoteMatch) => void;
   onEnd: () => void;
   onPause: (paused: boolean) => void;
@@ -39,6 +42,8 @@ export class Lan {
   state: LanState = { view: 'idle' };
   host: HostSession | null = null;
   guest: GuestSession | null = null;
+  /** Whether someone without a room is here to join a big screen, or to become one. */
+  wantsParty = false;
   private stopHosting: () => void = () => undefined;
   private acceptReply: ((code: string) => Promise<void>) | null = null;
   /** Empty until the person fills it in; then they are simply called P1, P2 and so on. */
@@ -47,7 +52,7 @@ export class Lan {
 
   constructor(
     private readonly lobby: Lobby,
-    private readonly guestEvents: GuestEvents,
+    private readonly events: RoomEvents,
   ) {}
 
   onChange(listener: () => void): void {
@@ -64,16 +69,50 @@ export class Lan {
     return this.lobby.mode !== 'LAN' || this.host !== null;
   }
 
+  /** Whether this device is only the screen, and phones are the controllers. */
+  get isScreen(): boolean {
+    return this.host !== null && this.lobby.party;
+  }
+
+  /** Whether this device is only a controller, for a game on another screen. */
+  get isController(): boolean {
+    return this.guest !== null && this.lobby.party;
+  }
+
+  get isCaptain(): boolean {
+    return this.isController && captainOf(this.lobby.slots) === this.mySlot;
+  }
+
+  /** Whether this device picks the arena and the length, and when to start. */
+  get canStart(): boolean {
+    return this.isInCharge || this.isCaptain;
+  }
+
+  choose(change: Partial<Choice>): void {
+    const { arena, rules } = this.lobby;
+    const choice = { arena, target: rules.target, ...change };
+    if (this.guest) this.guest.choose(choice);
+    else {
+      this.lobby.update((lobby) => {
+        lobby.arena = choice.arena;
+        lobby.rules.target = choice.target;
+      });
+    }
+  }
+
   canEditFighter(slot: number): boolean {
     if (this.lobby.mode !== 'LAN') return true;
     if (this.guest) return slot === this.mySlot;
-    return slot === 0 || (this.host !== null && this.lobby.slots[slot].role === 'AI');
+    return (
+      (slot === 0 && !this.lobby.party) ||
+      (this.host !== null && this.lobby.slots[slot].role === 'AI')
+    );
   }
 
   setName(raw: string): void {
     this.name = cleanName(raw, '');
     if (this.guest) this.guest.updateProfile({ name: this.name });
-    else if (this.lobby.mode === 'LAN') {
+    else if (this.lobby.mode === 'LAN' && !this.isScreen) {
       this.lobby.update(({ slots }) => {
         slots[0].name = this.name || 'P1';
       });
@@ -92,10 +131,12 @@ export class Lan {
 
   // --- Hosting ---
 
-  openRoom(): void {
+  /** For a `party`, this device is only the screen. */
+  openRoom({ party = false } = {}): void {
     this.leave();
-    this.lobby.setMode('LAN', this.name || 'P1');
+    this.lobby.setMode('LAN', party ? null : this.name || 'P1');
     this.host = new HostSession(this.lobby);
+    this.host.onGo = this.events.onGo;
     this.announce(createCode());
   }
 
@@ -136,7 +177,7 @@ export class Lan {
     this.lobby.setMode('LAN', this.name || 'P1');
     const profile: Profile = { name: this.name, fighter, ready: false };
     const session: GuestSession = new GuestSession({
-      ...this.guestEvents,
+      ...this.events,
       connect,
       canReconnect: code !== null,
       token: sessionToken(),
@@ -218,7 +259,7 @@ export class Lan {
     this.acceptReply = null;
     if (guest) {
       this.lobby.slots[0].fighter = fighter;
-      this.guestEvents.onEnd();
+      this.events.onEnd();
     }
     if (!keepAddress) rememberRoom(null);
     this.lobby.setMode('LAN', this.name || 'P1');

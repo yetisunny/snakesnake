@@ -13,6 +13,8 @@ const BRIGHTEST = 2600;
 
 /** All sounds are synthesized, so there are no audio files to load. */
 export class Sound {
+  /** Another device plays the sound of the game, so this one keeps quiet. */
+  elsewhere = false;
   readonly settings = loadSoundSettings();
   private context: AudioContext | null = null;
   /** Everything but the music goes through here. */
@@ -42,14 +44,18 @@ export class Sound {
     if (this.output) this.output.gain.value = this.settings.effects;
   }
 
+  private get isSilent(): boolean {
+    return this.settings.muted || this.elsewhere;
+  }
+
   click(up = true): void {
     this.play({ frequency: up ? NOTES.E5 : NOTES.C5, seconds: 0.09, volume: 0.06 });
   }
 
   /** Keeps the music going. Call every frame. */
   update(): void {
-    const { music, muted } = this.settings;
-    if (this.context?.state === 'running') this.music?.update(muted ? 0 : music);
+    const { music } = this.settings;
+    if (this.context?.state === 'running') this.music?.update(this.isSilent ? 0 : music);
   }
 
   /** One foot on the ground, barely louder than nothing, and never twice the same. */
@@ -121,8 +127,7 @@ export class Sound {
   /** Sets the jetpack roar to the number of riders flying. */
   setJets(count: number): void {
     if (!this.context || !this.jet) return;
-    const volume =
-      !this.settings.muted && count > 0 ? Math.min(0.07, 0.035 + count * 0.01) : 0.0001;
+    const volume = !this.isSilent && count > 0 ? Math.min(0.07, 0.035 + count * 0.01) : 0.0001;
     this.jet.gain.setTargetAtTime(volume, this.context.currentTime, 0.09);
   }
 
@@ -232,7 +237,7 @@ export class Sound {
 
   private play(...tones: Tone[]): void {
     const { context, output } = this;
-    if (this.settings.muted || !context || !output) return;
+    if (this.isSilent || !context || !output) return;
     // The same sound again and again tires less when it is never quite the same.
     const drift = 0.98 + Math.random() * 0.04;
     for (const { frequency, seconds, type = 'sine', volume = 0.08, delay = 0, to } of tones) {
@@ -249,7 +254,7 @@ export class Sound {
 
   private puff({ seconds, volume, below, delay = 0 }: Puff): void {
     const { context, output, noise } = this;
-    if (this.settings.muted || !context || !output || !noise) return;
+    if (this.isSilent || !context || !output || !noise) return;
     const start = context.currentTime + delay;
     const end = start + seconds;
     const source = new AudioBufferSourceNode(context, { buffer: noise, loop: true });

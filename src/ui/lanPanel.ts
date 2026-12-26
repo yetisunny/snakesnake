@@ -49,7 +49,7 @@ export class LanPanel {
     });
 
     onClick('btn-lan-host', () => {
-      lan.openRoom();
+      lan.openRoom({ party: lan.wantsParty });
     });
     onClick('btn-lan-join', this.join);
     this.codeInput.addEventListener('keydown', ({ key }) => {
@@ -60,7 +60,13 @@ export class LanPanel {
     });
     for (const id of ['btn-lan-close', 'btn-lan-cancel', 'btn-lan-leave']) {
       onClick(id, () => {
+        const { isScreen } = lan;
         lan.leave();
+        // Without its room, a big screen has nothing to do.
+        if (isScreen) {
+          lan.wantsParty = false;
+          lobby.setMode('SOLO');
+        }
       });
     }
     onClick('btn-lan-ready', () => {
@@ -102,13 +108,20 @@ export class LanPanel {
     const { state } = this.lan;
     this.panel.classList.toggle('show', this.lobby.mode === 'LAN');
     this.panel.dataset.view = state.view;
+    this.panel.classList.toggle('party', this.lobby.party);
+    this.panel.classList.toggle('wants-party', this.lan.wantsParty);
+    byId('btn-lan-host').textContent = this.lan.wantsParty
+      ? 'Make this the big screen'
+      : 'Host a room';
     this.status.className = 'lan-status-badge';
     switch (state.view) {
       case 'idle':
         this.showStatus('Not connected', state.problem ? 'error' : null);
         this.note.textContent = state.problem
           ? PROBLEMS[state.problem]
-          : 'One person hosts, up to five others join with the code. It works on the same Wi-Fi and over the internet.';
+          : this.lan.wantsParty
+            ? 'Scan the code on the TV or laptop, or type it here. This phone then becomes your controller. To get that code, choose Big Screen on the TV or laptop.'
+            : 'One person hosts, up to five others join with the code. It works on the same Wi-Fi and over the internet.';
         break;
       case 'connecting':
         this.showStatus(state.again ? 'Reconnecting…' : 'Connecting…', 'pending');
@@ -118,7 +131,7 @@ export class LanPanel {
       case 'joined': {
         const ping = state.ping > 0 ? ` · ${state.ping} ms` : '';
         this.showStatus(`Connected${ping}`, 'connected');
-        this.note.textContent = 'Pick your fighter. The host starts the match.';
+        this.note.textContent = this.guestNote();
         break;
       }
       case 'hosting':
@@ -130,8 +143,9 @@ export class LanPanel {
         } else {
           const ready = state.status === 'live';
           this.showStatus(ready ? 'Room open' : 'Opening room…', ready ? 'connected' : 'pending');
-          this.note.textContent =
-            'Friends scan the QR code with their camera, open the link, or type the code. Tap an open slot to fill it with a bot.';
+          this.note.textContent = this.lan.isScreen
+            ? 'Scan the code with your phone. It becomes your controller, and the game plays here. Up to six people; tap an open slot to add a bot.'
+            : 'Friends scan the QR code with their camera, open the link, or type the code. Tap an open slot to fill it with a bot.';
         }
         break;
     }
@@ -140,6 +154,14 @@ export class LanPanel {
     this.readyButton.classList.toggle('ready-on', me.ready);
     if (state.view === 'joined' || (state.view === 'idle' && !state.problem)) this.hideDirectCode();
   };
+
+  private guestNote(): string {
+    const { isController, isCaptain } = this.lan;
+    if (!isController) return 'Pick your fighter. The host starts the match.';
+    return isCaptain
+      ? 'This phone is your controller. You are the captain: start when everyone is in.'
+      : 'This phone is your controller. Pick your fighter and look at the big screen.';
+  }
 
   private renderRoom(code: string): void {
     if (this.shownRoom === code) return;

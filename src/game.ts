@@ -1,13 +1,14 @@
 import { Sound } from './audio/sound';
 import { ARENAS } from './config/arenas';
 import { CHAOS } from './config/ghosts';
+import { PLAYER_COLORS } from './config/players';
 import { MAX_FRAME } from './config/tuning';
 import { Gamepads, type Pad } from './input/gamepads';
 import { readHuman } from './input/human';
 import { Keyboard, SHARED_KEYS, SINGLE_PLAYER_KEYS } from './input/keyboard';
 import { TouchControls } from './input/touch';
 import { isRoomCode, Lan } from './lobby/lan';
-import { Lobby, type PlayMode } from './lobby/lobby';
+import { captainOf, Lobby, type PlayMode } from './lobby/lobby';
 import { champion, scoreEvent, startRoundScores } from './lobby/scores';
 import { ArenaView } from './render/arenaView';
 import { STRIDE } from './render/fighterAnimation';
@@ -19,6 +20,7 @@ import { CameraFlight } from './render/cameraFlight';
 import { OrbitCamera } from './render/orbitCamera';
 import { Overhead } from './render/overhead';
 import type { Quality } from './render/quality';
+import { FULL_SCREEN, splitAreas, type Area } from './render/splitScreen';
 import { Stage, type Viewport } from './render/stage';
 import { BotController } from './sim/bot';
 import type { Entrant } from './sim/entrant';
@@ -37,6 +39,8 @@ import { QrDialog } from './ui/qr';
 import { wantsCalm } from './ui/motion';
 import { RoundOver } from './ui/roundOver';
 import { PadFocus } from './ui/padFocus';
+import { PhonePad } from './ui/phonePad';
+import { SplitFrames, type SplitFrame } from './ui/splitFrames';
 import { SoundPanel } from './ui/soundPanel';
 import { PadMenu } from './ui/padMenu';
 import { keepScreenOn } from './ui/wakeLock';
@@ -47,19 +51,6 @@ const ORBIT_FOV = 45;
 const RESULTS_LOCK_MS = 1_200;
 /** Each half swing of the legs puts a foot down. */
 const FOOTSTEP_DISTANCE = Math.PI / STRIDE;
-const FULL_SCREEN: Viewport['area'] = [0, 0, 1, 1];
-const SPLIT_SCREENS: Record<number, readonly Viewport['area'][]> = {
-  2: [
-    [0, 0, 0.5, 1],
-    [0.5, 0, 0.5, 1],
-  ],
-  4: [
-    [0, 0.5, 0.5, 0.5],
-    [0.5, 0.5, 0.5, 0.5],
-    [0, 0, 0.5, 0.5],
-    [0.5, 0, 0.5, 0.5],
-  ],
-};
 
 /** Connects the parts: takes input, runs the current match, and shows it. */
 export class Game {
@@ -96,6 +87,8 @@ export class Game {
     this.pausedForSound = false;
   });
   private readonly roundOver = new RoundOver();
+  private readonly splitFrames = new SplitFrames();
+  private readonly phonePad = new PhonePad();
   private readonly crashes = new CrashSetting();
   private readonly deathScreen = new DeathScreen(() => {
     if (this.match?.phase === 'OVER') this.showResults();
@@ -105,6 +98,10 @@ export class Game {
     this.applyQuality(quality);
   });
   private readonly lan = new Lan(this.lobby, {
+    onGo: () => {
+      if (!this.match) this.startMatch();
+      else if (this.match.phase === 'OVER') this.nextRound();
+    },
     onStart: (match) => {
       this.show(match);
     },
@@ -125,6 +122,9 @@ export class Game {
     {
       setMode: (mode) => {
         this.setMode(mode);
+      },
+      openParty: () => {
+        this.openParty();
       },
       start: () => {
         this.startMatch();
@@ -181,7 +181,7 @@ export class Game {
     this.updateView();
 
     document.addEventListener('visibilitychange', () => {
-      this.lan.host?.setPaused(document.hidden);
+      this.lan.host?.setPaused(document.hidden || this.paused);
     });
     window.addEventListener('pagehide', () => {
       // Guests just disconnect, which keeps their seat in case this is a reload.
@@ -193,24 +193,42 @@ export class Game {
       this.paused = true;
       this.hud.showNotice('Connection lost. Reconnecting…');
     });
-    const invited = new URLSearchParams(location.search).get('join')?.toUpperCase() ?? '';
+    this.lobby.onChange(this.renderWaiting);
+    const address = new URLSearchParams(location.search);
+    const invited = address.get('join')?.toUpperCase() ?? '';
     if (isRoomCode(invited)) {
       this.lobby.setMode('LAN');
       this.lobbyView.showTab('lan');
       this.lan.joinRoom(invited);
+    } else if (address.has('tv')) {
+      this.lan.openRoom({ party: true });
+      this.lobbyView.showTab('lan');
     }
     requestAnimationFrame(this.frame);
   }
 
   // --- Rounds ---
 
-  private setMode(mode: PlayMode): void {
-    if (mode !== 'LAN') this.lan.leave();
+  /** A phone is more likely the controller than the screen, so it gets to choose. */
+  private openParty(): void {
+    if (this.lan.isScreen || this.lan.isController) return;
+    if (matchMedia('(pointer: coarse)').matches) {
+      this.setMode('LAN', true);
+    } else {
+      this.lan.openRoom({ party: true });
+    }
+  }
+
+  private setMode(mode: PlayMode, wantsParty = false): void {
+    if (wantsParty !== this.lan.wantsParty) this.lan.leave();
+    this.lan.wantsParty = wantsParty;
+    if (mode !== 'LAN' || this.lan.isScreen) this.lan.leave();
     this.lobby.localCount = Math.max(2, this.pads.count);
     this.lobby.setMode(mode);
   }
 
   private startMatch(): void {
+    if (this.lan.isCaptain) this.lan.guest?.go();
     if (!this.lan.isInCharge || this.lobby.activeCount < 2) return;
     this.lobby.resetScores();
     this.round = 1;
@@ -219,6 +237,13 @@ export class Game {
 
   private nextRound(): void {
     const { match, lobby } = this;
+    if (this.lan.isCaptain && match?.phase === 'OVER') {
+      // Not at once, as the captain is still pressing jump when a round ends.
+      if (this.roundOver.isOpen && performance.now() - this.resultsAt > RESULTS_LOCK_MS) {
+        this.lan.guest?.go();
+      }
+      return;
+    }
     if (!match || !this.lan.isInCharge || !this.canMoveOn) return;
     const playing = match.entrants.map(({ slot }) => slot);
     if (
@@ -240,6 +265,13 @@ export class Game {
 
   private startRound(): void {
     const { host } = this.lan;
+    if (this.lan.isScreen) {
+      host?.releaseGone();
+      if (this.lobby.activeCount < 2) {
+        this.showLobby();
+        return;
+      }
+    }
     this.lobby.update(({ slots }) => {
       startRoundScores(slots);
     });
@@ -270,10 +302,9 @@ export class Game {
     this.showArena();
     this.paused = false;
     this.wholeArena = false;
-    this.scene = new MatchScene(match, this.effects, this.graphics.quality, (slot, sound) => {
-      this.sound.crash(sound, this.mySlots.includes(slot));
-    });
-    this.stage.scene.add(this.scene.object);
+    const { isController, mySlot } = this.lan;
+    if (isController) this.phonePad.show(mySlot, this.lobby.slots[mySlot]);
+    else this.scene = this.createScene(match);
     match.onEvent = (event) => {
       this.react(event);
     };
@@ -284,6 +315,14 @@ export class Game {
     this.roundOver.hide();
     this.lobbyView.setVisible(false);
     this.updateView();
+  }
+
+  private createScene(match: Match): MatchScene {
+    const scene = new MatchScene(match, this.effects, this.graphics.quality, (slot, sound) => {
+      this.sound.crash(sound, this.mySlots.includes(slot));
+    });
+    this.stage.scene.add(scene.object);
+    return scene;
   }
 
   private showLobby(): void {
@@ -301,6 +340,7 @@ export class Game {
 
   private clearScene(): void {
     this.deathScreen.clear();
+    this.phonePad.hide();
     if (!this.scene) return;
     this.stage.scene.remove(this.scene.object);
     this.scene.dispose();
@@ -319,13 +359,14 @@ export class Game {
       this.scene.react(event);
     }
     this.hud.react(event, this.lobby.slots, this.mySlots);
+    if (this.lan.isController) this.phonePad.react(event, this.lan.mySlot);
     if (event.kind === 'go') {
       // Whatever was pressed during the countdown doesn't count.
       this.forgetPresses();
     } else if (event.kind === 'finish') {
       this.resultText = event.text;
     } else if (event.kind === 'crash') {
-      this.showDeath(event.slot, event.text);
+      if (this.scene) this.showDeath(event.slot, event.text);
     } else if (event.kind === 'ghost' && this.mySlots.includes(event.slot)) {
       // Back to their own view.
       this.wholeArena = false;
@@ -347,11 +388,24 @@ export class Game {
   private showResults(): void {
     if (!this.match) return;
     this.resultsAt = performance.now();
-    this.roundOver.show(this.match, this.lobby.slots, this.resultText, this.lan.isInCharge);
+    this.roundOver.show(this.match, this.lobby.slots, this.resultText);
+    this.renderWaiting();
     // A guest who is still pressing jump shouldn't leave the room by accident.
-    if (this.pads.latest && this.lan.isInCharge) this.padFocus.show(this.roundOver.overlay);
+    if (this.pads.latest && this.lan.canStart) this.padFocus.show(this.roundOver.overlay);
     else this.padFocus.hide();
   }
+
+  /** Who goes on to the next round can change while the results are on screen. */
+  private readonly renderWaiting = (): void => {
+    const { lan, lobby } = this;
+    // The big screen plays all sound.
+    this.sound.elsewhere = lan.isController;
+    if (!this.roundOver.isOpen) return;
+    const captain = lan.isController ? lobby.slots.at(captainOf(lobby.slots)) : null;
+    this.roundOver.setWaiting(lan.canStart ? null : (captain?.name ?? 'the host'));
+    const hasRoom = lan.isScreen && lobby.slots.some(({ role }) => role === 'OPEN');
+    this.roundOver.setInvite(hasRoom && lan.state.view === 'hosting' ? lan.state.code : null);
+  };
 
   /** On the whole screen, or on the part of whoever crashed when it is split. */
   private showDeath(slot: number, cause: string): void {
@@ -376,9 +430,16 @@ export class Game {
 
   // --- Cameras ---
 
-  /** The riders steered from this device, dead or alive. */
+  /** The riders steered from this device, or by the phones around it, dead or alive. */
   private get mySlots(): number[] {
     const { mode, slots } = this.lobby;
+    if (this.lan.isScreen) {
+      // Whoever joins during a round has no part of the screen yet.
+      const playing = this.match?.entrants.map(({ slot }) => slot);
+      return slots.flatMap(({ role }, i) =>
+        role === 'REMOTE' && (playing?.includes(i) ?? true) ? [i] : [],
+      );
+    }
     if (mode === 'LAN') return [this.lan.mySlot];
     if (mode === 'SOLO') return [0];
     return slots.flatMap(({ role }, i) => (role === 'HUMAN' ? [i] : []));
@@ -393,23 +454,39 @@ export class Game {
 
     byId('btn-restart').hidden = !this.lan.isInCharge || !this.canMoveOn;
     this.orbit.enabled = !match || this.seesArena;
-    this.touch.setActive(running && !this.seesArena && (alone?.riding ?? false));
-    const splitView = match !== null && split && !this.seesArena;
-    byId('split-v').style.opacity = splitView ? '1' : '0';
-    byId('split-h').style.opacity = splitView && mySlots.length > 2 ? '1' : '0';
+    this.touch.setActive(
+      running && !this.seesArena && !this.lan.isScreen && (alone?.riding ?? false),
+    );
+    this.splitFrames.show(this.frames);
     const chaseLabel = split ? `Split ${mySlots.length}P` : 'Chase';
     setText(byId('cam-label'), this.seesArena ? 'System' : chaseLabel);
     const single = this.pads.latest ? 'pad' : 'chase';
     const hint = this.wholeArena ? 'orbit' : split ? 'split' : single;
     // A ghost has a card in that place.
-    const useful = match && (split || alone?.alive);
+    const useful = match && (split || (alone?.alive && !this.lan.isScreen));
     this.hud.showHint(useful && !this.touch.enabled ? hint : null);
   }
 
-  /** Someone who is alone at this device watches the whole arena while they are out. */
-  private get seesArena(): boolean {
+  private get frames(): SplitFrame[] {
+    const { match, mySlots } = this;
+    if (!match || mySlots.length < 2 || this.seesArena) return [];
+    return splitAreas(mySlots.length).map((area, i) => {
+      const entrant = this.lan.isScreen ? match.entrant(mySlots.at(i) ?? -1) : undefined;
+      return {
+        area,
+        owner: entrant ? { name: entrant.name, color: PLAYER_COLORS[entrant.slot].css } : null,
+      };
+    });
+  }
+
+  /** Nobody at this device has anything to steer, or there is just one who is out. */
+  private get isAudience(): boolean {
     const { mySlots } = this;
-    return this.wholeArena || (mySlots.length === 1 && this.isWaiting(mySlots[0]));
+    return mySlots.length === 0 || (mySlots.length === 1 && this.isWaiting(mySlots[0]));
+  }
+
+  private get seesArena(): boolean {
+    return this.wholeArena || this.isAudience;
   }
 
   private get viewports(): Viewport[] {
@@ -420,7 +497,7 @@ export class Game {
       const camera = scene.camera(mySlots[0]);
       return [{ ...(camera ? { camera, fov: CHASE_FOV } : orbit), area: FULL_SCREEN }];
     }
-    return SPLIT_SCREENS[mySlots.length > 2 ? 4 : 2].map((area, i) => {
+    return splitAreas(mySlots.length).map((area, i) => {
       const slot = mySlots.at(i);
       const waiting = slot === undefined || this.isWaiting(slot);
       const camera = waiting ? undefined : scene.camera(slot);
@@ -471,8 +548,7 @@ export class Game {
 
   /** For someone who is out, on to the next rider. */
   private switchView(): void {
-    const [slot] = this.mySlots;
-    if (this.mySlots.length === 1 && this.isWaiting(slot)) {
+    if (this.isAudience) {
       if (this.orbit.isTaken) this.flights[0]?.restart();
       else this.overhead.next(this.watchable);
       this.orbit.watch();
@@ -480,7 +556,7 @@ export class Game {
     }
     this.wholeArena = !this.wholeArena;
     this.orbit.watch();
-    this.orbit.setDistance(ARENAS[this.lobby.arena].orbitDistance);
+    this.orbit.setDistance(ARENAS[this.match?.setup.arena ?? this.lobby.arena].orbitDistance);
     this.updateView();
   }
 
@@ -504,6 +580,7 @@ export class Game {
             entrant,
             area: this.areaOf(entrant.slot),
             keys: this.ghostKeys(entrant.slot),
+            elsewhere: this.lan.isScreen,
             charge: entrant.charge(match.clock),
             canReturn: match.survivors.length > 2,
           })),
@@ -511,10 +588,10 @@ export class Game {
   }
 
   /** The part of the screen that belongs to this person, whatever they are looking at. */
-  private areaOf(slot: number): Viewport['area'] {
+  private areaOf(slot: number): Area {
     const { mySlots } = this;
     if (mySlots.length === 1) return FULL_SCREEN;
-    return SPLIT_SCREENS[mySlots.length > 2 ? 4 : 2][mySlots.indexOf(slot)];
+    return splitAreas(mySlots.length)[mySlots.indexOf(slot)];
   }
 
   private ghostKeys(slot: number): GhostCard['keys'] {
@@ -542,7 +619,8 @@ export class Game {
   /** With several people, everyone has their own. Otherwise, any controller will do. */
   private padFor(slot: number): Pad | null {
     const person = this.mySlots.indexOf(slot);
-    if (person < 0) return null;
+    // The controllers of a big screen are phones.
+    if (person < 0 || this.lan.isScreen) return null;
     return this.lobby.mode === 'LOCAL' ? this.pads.seats[person] : this.pads.latest;
   }
 
@@ -588,8 +666,14 @@ export class Game {
 
   /** Not online, where the others would have to wait. */
   private togglePause(reason = 'Paused'): void {
-    if (this.lobby.mode === 'LAN' || !this.match || this.match.phase === 'OVER') return;
+    if (
+      (this.lobby.mode === 'LAN' && !this.lan.isScreen) ||
+      !this.match ||
+      this.match.phase === 'OVER'
+    )
+      return;
     this.paused = !this.paused;
+    this.lan.host?.setPaused(this.paused);
     this.hud.showNotice(
       this.paused
         ? `${reason} · Start or P to go on, Back or Esc to stop${this.pads.count > 0 ? ', X for settings' : ''}`
@@ -644,18 +728,19 @@ export class Game {
     const dt = Math.min(elapsed, MAX_FRAME);
     const { match, scene } = this;
 
-    if (match && scene) {
+    if (match) {
       if (!this.paused) match.advance(dt);
       this.lan.host?.update(dt);
       if (match.phase === 'PLAYING') this.graphics.measure(elapsed);
       const flying = match.entrants.filter((e) => e.alive && e.state.thrusting).length;
       this.sound.setJets(match.phase === 'PLAYING' ? flying : 0);
       if (match.phase === 'PLAYING' && !this.paused) this.playFootsteps(match, dt);
-      scene.update(dt);
+      scene?.update(dt);
       const { mySlots } = this;
       const me = match.entrant(mySlots[0]);
       this.hud.update(match, mySlots.length === 1 ? me : undefined);
       this.tintArena(match);
+      if (this.lan.isController) this.phonePad.update(match, this.lan.mySlot);
       if (me) this.touch.showFuel(me.state.fuel, me.state.grounded);
     } else {
       this.arenaView?.tint(null);
@@ -669,6 +754,8 @@ export class Game {
     this.updateGhostCards();
     this.chaosBanner.update(match);
     keepScreenOn(match !== null || this.lan.state.view !== 'idle');
+    // A phone that is a controller has nothing to draw.
+    if (match && !scene) return;
     this.updateOrbit(dt);
     this.effects.update(dt);
     this.stage.render(dt, this.fly(dt));

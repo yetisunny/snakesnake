@@ -1,5 +1,9 @@
 /* ==================== RESPONSIVE BREAKPOINTS ==================== */
 @media (pointer: coarse) {
+  /* iPhones zoom in on a text field with smaller letters. */
+  input.lan-input {
+    font-size: max(16px, 1rem);
+  }
   .kbd {
     display: none;
   }
@@ -190,7 +194,7 @@
   .mode-switcher {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
   }
 
   .mode-switcher .seg-btn {

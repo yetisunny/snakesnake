@@ -1,4 +1,4 @@
-import { isArenaKey } from '../config/arenas';
+import { isArenaKey, type ArenaKey } from '../config/arenas';
 import { FIGHTERS } from '../config/fighters';
 import { AWARD_KINDS, MAX_AWARDS } from '../config/awards';
 import { CRASH_ACTS } from '../config/crashes';
@@ -63,6 +63,12 @@ export interface Resume {
   chaos: ChaosSetup[];
 }
 
+/** What the captain of a party decides. */
+export interface Choice {
+  arena: ArenaKey;
+  target: Rules['target'];
+}
+
 type Heartbeat = { t: 'ping'; at: number } | { t: 'pong'; at: number };
 
 export type GuestMessage =
@@ -70,6 +76,9 @@ export type GuestMessage =
   | { t: 'profile'; name: string; fighter: number; ready: boolean }
   /** `inputs` holds the newest inputs, packed; `seq` numbers the last of them. */
   | { t: 'input'; round: number; seq: number; inputs: number[] }
+  /** From the captain of a party: what to play, and to start it or go on. */
+  | { t: 'choose'; choice: Choice }
+  | { t: 'go' }
   | { t: 'bye' }
   | Heartbeat;
 
@@ -161,6 +170,7 @@ const isSlots = isListOf(
 );
 
 const isLobby = isObject<LobbySnapshot>({
+  party: isBoolean,
   arena: isArenaKey,
   rules: isRules,
   slots: (v): v is Slot[] => isSlots(v) && v.length === MAX_PLAYERS,
@@ -219,6 +229,8 @@ const isGuestMessage = isTagged<'t', GuestMessage>('t', {
   hello: { version: isNumber, token: isString, name: isString, fighter: isFighter },
   profile: { name: isString, fighter: isFighter, ready: isBoolean },
   input: { round: isNumber, seq: isNumber, inputs: isListOf(isNumber, 64) },
+  choose: { choice: isObject<Choice>({ arena: isArenaKey, target: isOneOf(...TARGETS) }) },
+  go: {},
   bye: {},
   ping: { at: isNumber },
   pong: { at: isNumber },

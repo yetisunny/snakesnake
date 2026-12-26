@@ -1,6 +1,6 @@
 # SnakeSnake
 
-A 3D light-cycle arena on tiny planets, for one to six players: against bots, on a shared screen with up to four controllers, or online with phones and PCs.
+A 3D light-cycle arena on tiny planets, for one to six players: against bots, on a shared screen with up to four controllers, on a TV with phones as the controllers, or online with phones and PCs.
 
 ## Put it on GitHub Pages
 
@@ -48,6 +48,13 @@ The host's device runs the match. Guests send their input and get back positions
 - **With a room code**, PeerJS's free public server introduces the devices to each other. The game data then goes directly between them. If a network blocks that, it goes through a relay, if you have set one up (see below); the data stays encrypted.
 - **Without internet**, two devices on the same Wi-Fi can connect by exchanging codes. The page must already be open on both.
 - To use your own introduction server, build with `VITE_PEER_SERVER=https://your-server/path`.
+
+### Big Screen
+
+A TV or laptop shows the game in split screen, and up to six people join with their phones. Open the site with `/tv` behind it, or choose **Big Screen**, and scan the code.
+
+It is an online room (`party` in the lobby) whose host has no rider. The phones send input as any guest does, but draw nothing and get no trails. Whoever joined first is the captain, who can start and pick the arena from their phone. See `src/ui/phonePad.ts`, `src/render/splitScreen.ts` and `src/styles/party.css`.
+
 - Power-ups are decided by the host. Guests get them as events, and their effect on a rider as part of its state.
 - Whoever is out watches a rider from above (`src/render/overhead.ts`): `V` goes to the next one, and dragging or zooming shows the whole arena.
 - What happens to a body after a crash is in `src/render/crashes`. All of them follow the rhythm in `timing.ts`, and `src/render/grave.ts` marks the spot. `program.ts` has the word and the sounds for each, and `src/audio/crashSounds.ts` those sounds. Add one? Then also raise the number in `src/config/crashes.ts`. The flat death screens are in `src/ui/deathScreen.ts`; a button in the settings switches between them.

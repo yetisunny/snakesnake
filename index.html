@@ -16,8 +16,6 @@
   </head>
   <body>
     <div id="canvas-container"></div>
-    <div id="split-v"></div>
-    <div id="split-h"></div>
     <div id="fps-badge" hidden></div>
 
     <!-- Top In-Game HUD -->
@@ -232,6 +230,13 @@
       </div>
     </div>
 
+    <!-- A phone as the controller for a big screen -->
+    <div id="phone-pad" role="status">
+      <b id="phone-pad-name"></b>
+      <strong id="phone-pad-title"></strong>
+      <p id="phone-pad-text"></p>
+    </div>
+
     <!-- Mobile multi-touch controls (joystick and buttons) -->
     <div id="mobile-controls" aria-label="Touch game controls">
       <div id="steer-area"></div>
@@ -387,6 +392,9 @@
               </svg>
               <span class="mode-long">Online (2–6P)</span
               ><span class="mobile-only-inline">Online</span>
+            </button>
+            <button id="mode-party" class="seg-btn" type="button">
+              <span class="mode-long">Big Screen</span><span class="mobile-only-inline">TV</span>
             </button>
           </div>
 
@@ -767,6 +775,10 @@
     <!-- End-of-round podium -->
     <div id="round-overlay" class="overlay hidden">
       <div id="confetti" class="confetti" aria-hidden="true"></div>
+      <div id="round-join" class="round-join" hidden>
+        <canvas id="round-join-qr"></canvas>
+        <p>Room for more! Scan to join, or use code <b id="round-join-code"></b></p>
+      </div>
       <div class="round-card">
         <div class="badge" id="round-badge">LAST ONE STANDING</div>
         <div id="round-title">P1 STRIDER WINS!</div>
@@ -789,7 +801,7 @@
         <!-- Silly prizes. Filled by the code. -->
         <div id="awards" class="awards"></div>
         <p id="score-rules"></p>
-        <p id="round-wait" class="round-wait" hidden>Waiting for the host to go on…</p>
+        <p id="round-wait" class="round-wait" hidden></p>
         <div class="round-btns">
           <button id="btn-next" data-pad-start class="play-btn" type="button">
             <span id="next-label">NEXT ROUND</span> <span class="kbd">R</span>

@@ -6,7 +6,7 @@ import type { Gamepads } from '../input/gamepads';
 import { SHARED_KEYS, SINGLE_PLAYER_KEYS } from '../input/keyboard';
 import type { TouchControls } from '../input/touch';
 import type { Lan } from '../lobby/lan';
-import { MAX_LOCAL_HUMANS, type Lobby, type PlayMode, type Slot } from '../lobby/lobby';
+import { captainOf, MAX_LOCAL_HUMANS, type Lobby, type PlayMode, type Slot } from '../lobby/lobby';
 import type { FighterPreviews } from '../render/fighterPreviews';
 import { TARGETS } from '../sim/rules';
 import { byId, find, fromTemplate, onClick, setText } from './dom';
@@ -36,6 +36,8 @@ interface Card {
 
 export interface LobbyActions {
   setMode: (mode: PlayMode) => void;
+  /** Makes this device the screen for people with phones. */
+  openParty: () => void;
   start: () => void;
   click: (up: boolean) => void;
 }
@@ -67,6 +69,10 @@ export class LobbyView {
         this.showTab(mode === 'LAN' ? 'lan' : 'fighters');
       });
     }
+    onClick('mode-party', () => {
+      actions.openParty();
+      this.showTab('lan');
+    });
     for (const tab of TABS) {
       onClick(`tab-${tab}`, () => {
         this.showTab(tab);
@@ -92,9 +98,14 @@ export class LobbyView {
 
   readonly render = (): void => {
     const { lobby, lan } = this;
+    const isParty = lobby.party || (lobby.mode === 'LAN' && lan.wantsParty);
     for (const [mode, id] of Object.entries(MODE_BUTTONS)) {
-      byId(id).classList.toggle('active', mode === lobby.mode);
+      byId(id).classList.toggle('active', mode === lobby.mode && !isParty);
     }
+    byId('mode-party').classList.toggle('active', isParty);
+    document.body.classList.toggle('party-screen', lan.isScreen);
+    document.body.classList.toggle('party-guest', lan.isController);
+    document.body.classList.toggle('party-captain', lan.isCaptain);
     byId('tab-lan').classList.toggle('hidden-tab', lobby.mode !== 'LAN');
     byId('solo-count-bar').hidden = lobby.mode === 'LAN';
     byId('mobile-count-row').classList.toggle('hidden-row', lobby.mode === 'LAN');
@@ -120,7 +131,7 @@ export class LobbyView {
     const { arena, rules, activeCount } = lobby;
     for (const button of arenaButtons()) {
       button.classList.toggle('active', button.dataset.arena === arena);
-      button.disabled = !lan.isInCharge;
+      button.disabled = !lan.canStart;
     }
     showOption('opt-self', rules.ownTrail, lan.isInCharge);
     showOption(
@@ -134,7 +145,7 @@ export class LobbyView {
     byId('power-legend').style.visibility = rules.powerUps === 'OFF' ? 'hidden' : '';
     for (const button of lengthButtons()) {
       button.classList.toggle('active', Number(button.dataset.target) === rules.target);
-      button.disabled = !lan.isInCharge;
+      button.disabled = !lan.canStart;
     }
     const goal = `First to ${rules.target} points wins`;
     setText(byId('length-hint'), rules.target ? goal : 'Play for as long as you like');
@@ -166,12 +177,24 @@ export class LobbyView {
 
   private renderPlayButton(activeCount: number): void {
     const { lobby, lan, playButton } = this;
+    const isParty = lan.wantsParty;
     let label = `START ${activeCount}P MATCH`;
-    if (lobby.mode === 'LAN' && lan.guest) label = 'WAITING FOR HOST…';
-    else if (lobby.mode === 'LAN' && !lan.host) label = 'HOST OR JOIN A ROOM';
+    if (lobby.mode === 'LAN' && lan.guest && !lan.isCaptain) label = this.waitingLabel();
+    else if (lobby.mode === 'LAN' && !lan.host && !lan.isCaptain)
+      label = isParty ? 'JOIN A BIG SCREEN' : 'HOST OR JOIN A ROOM';
     else if (activeCount < 2) label = 'NEED 2+ PLAYERS';
     setText(playButton, label);
-    playButton.disabled = !lan.isInCharge || activeCount < 2;
+    playButton.disabled = !lan.canStart || activeCount < 2;
+  }
+
+  private waitingLabel(): string {
+    const { slots } = this.lobby;
+    const captain = this.lan.isController ? slots.at(captainOf(slots)) : null;
+    return `WAITING FOR ${captain?.name ?? 'HOST'}…`;
+  }
+
+  private isMine(index: number): boolean {
+    return !this.lan.isScreen && index === this.lan.mySlot;
   }
 
   private createCard(index: number, previews: FighterPreviews): Card {
@@ -228,7 +251,7 @@ export class LobbyView {
     const { role, name } = slot;
     const empty = role === 'OFF' || role === 'OPEN';
     const label = `P${index + 1}`;
-    const isMe = this.lobby.mode === 'LAN' && index === this.lan.mySlot;
+    const isMe = this.lobby.mode === 'LAN' && this.isMine(index);
     card.root.classList.toggle('disabled', empty);
     card.chip.classList.toggle('disabled', empty);
     setText(card.chipName, empty ? label : name);
@@ -269,7 +292,7 @@ export class LobbyView {
         ? `Controller ${person + 1} · or ${label}`
         : `${label} · or press A on a controller`;
     }
-    if (index === this.lan.mySlot) {
+    if (this.isMine(index)) {
       if (this.touch.mode === 'PADS') return 'Joystick and buttons on screen';
       return this.touch.enabled
         ? 'Swipe to steer · Tap to jump'
@@ -301,16 +324,13 @@ export class LobbyView {
       button.addEventListener('click', () => {
         const { arena } = button.dataset;
         if (!isArenaKey(arena)) return;
-        lobby.update(() => (lobby.arena = arena));
+        this.lan.choose({ arena });
       });
     }
     for (const button of lengthButtons()) {
       button.addEventListener('click', () => {
         const target = TARGETS.find((length) => length === Number(button.dataset.target));
-        if (target === undefined) return;
-        lobby.update(({ rules }) => {
-          rules.target = target;
-        });
+        if (target !== undefined) this.lan.choose({ target });
       });
     }
     const toggle = (id: string, change: (rules: Lobby['rules']) => void) => {

@@ -1,9 +1,11 @@
 import { AWARDS } from '../config/awards';
 import { PLAYER_COLORS } from '../config/players';
+import { inviteUrl } from '../lobby/lan';
 import type { Slot } from '../lobby/lobby';
 import { champion, POINTS, standings, type Standing } from '../lobby/scores';
 import type { Match } from '../sim/match';
 import { byId, find, setText } from './dom';
+import { drawQr } from './qr';
 import { StandingsReveal, type StandingRow } from './standingsReveal';
 
 const CONFETTI = { HIGH: 44, LOW: 14 };
@@ -13,6 +15,7 @@ export class RoundOver {
   readonly overlay = byId('round-overlay');
   private readonly confetti = byId('confetti');
   private readonly table = byId('podium-body');
+  private invited: string | null = null;
   private readonly reveal = new StandingsReveal(this.table);
 
   constructor() {
@@ -24,7 +27,7 @@ export class RoundOver {
     return !this.overlay.classList.contains('hidden');
   }
 
-  show(match: Match, slots: readonly Slot[], text: string, canContinue: boolean): void {
+  show(match: Match, slots: readonly Slot[], text: string): void {
     const winner = match.survivors.at(0);
     const title = byId('round-title');
     byId('round-badge').textContent = winner ? 'LAST ONE STANDING' : 'DRAW';
@@ -33,8 +36,6 @@ export class RoundOver {
       : 'MUTUAL DESTRUCTION!';
     title.style.color = winner ? PLAYER_COLORS[winner.slot].css : '';
     byId('round-msg').textContent = text;
-    byId('btn-next').hidden = !canContinue;
-    byId('round-wait').hidden = canContinue;
 
     const { round, rules } = match.setup;
     const goal = rules.target ? ` · first to ${rules.target}` : '';
@@ -83,6 +84,22 @@ export class RoundOver {
     find(this.overlay, '.round-card').classList.toggle('match-won', best !== null);
     this.overlay.classList.remove('hidden');
     this.reveal.play(rows);
+  }
+
+  /** `waitingFor` is whoever goes on to the next round, or null if that can be done here. */
+  setWaiting(waitingFor: string | null): void {
+    byId('btn-next').hidden = waitingFor !== null;
+    byId('round-wait').hidden = waitingFor === null;
+    setText(byId('round-wait'), `Waiting for ${waitingFor ?? ''} to go on…`);
+  }
+
+  /** Lets more people join between rounds. `code` is null when there is no room for them. */
+  setInvite(code: string | null): void {
+    byId('round-join').hidden = code === null;
+    if (code === null || code === this.invited) return;
+    this.invited = code;
+    setText(byId('round-join-code'), code);
+    drawQr(byId('round-join-qr', HTMLCanvasElement), inviteUrl(code));
   }
 
   private showPodium(match: Match, best: readonly Standing[]): void {

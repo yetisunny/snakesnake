@@ -1,0 +1,170 @@
+/* A big screen that people play on with their phones. */
+
+/* The code is read from across the room. */
+#lan-panel.party .lan-card {
+  gap: 24px;
+}
+#lan-panel.party .lan-qr-thumb {
+  width: clamp(120px, 24vh, 260px);
+  height: clamp(120px, 24vh, 260px);
+}
+#lan-panel.party .lan-code-box {
+  height: auto;
+  padding: 4px 18px;
+  font-size: clamp(1.6rem, 4vh, 3rem);
+}
+#lan-panel.party[data-view='hosting'] :is(.lan-name-input, .direct-panel) {
+  display: none;
+}
+#lan-panel.party .lan-note {
+  font-size: 0.9rem;
+  color: var(--text-2);
+}
+
+/* Everyone picks a fighter on their own phone, so the large card would only take up space. */
+.party-screen .hero,
+.party-screen #btn-touch-toggle {
+  display: none;
+}
+.party-screen .fighter-picker {
+  display: block;
+}
+.party-screen .roster {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+
+/* On a phone, joining comes first. */
+#lan-panel.wants-party #btn-lan-host {
+  order: 1;
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-2);
+}
+#lan-panel.wants-party[data-view='idle'] .direct-panel {
+  display: none;
+}
+
+/* More people can join between rounds. */
+.round-join {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  width: 168px;
+  padding: 14px;
+  border: 2px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--surface-strong);
+  text-align: center;
+  font-size: 0.9rem;
+}
+.round-join[hidden] {
+  display: none;
+}
+.round-join canvas {
+  width: 100%;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  image-rendering: pixelated;
+}
+.round-join b {
+  display: block;
+  font-size: 1.5rem;
+  letter-spacing: 0.12em;
+  color: var(--fun);
+}
+
+/* Six people have to fit on a TV. */
+.party-screen #score-rules {
+  display: none;
+}
+@media (max-height: 800px) {
+  .party-screen .round-card {
+    padding: 14px 24px;
+  }
+  .party-screen .podium-table small {
+    display: inline;
+    margin-left: 8px;
+  }
+}
+
+/* ==================== THE PHONE ==================== */
+/* Someone who joined only picks a fighter. */
+.party-guest :is(.mode-switcher, #btn-lan-ready, .roster, .options-row) {
+  display: none;
+}
+body.party-guest:not(.party-captain) :is(#tab-arena, .lobby-footer, .length-picker) {
+  display: none;
+}
+body.party-guest:not(.party-captain) #mobile-launch-summary {
+  display: none;
+}
+@media (max-width: 767px) {
+  .party-guest .lobby-sheet {
+    max-height: 86dvh;
+  }
+  .party-guest .lobby-sheet[data-mobile-tab='lan'] .fighters-section {
+    display: flex !important;
+  }
+  .party-guest #tab-fighters {
+    display: none;
+  }
+}
+
+#phone-pad {
+  display: none;
+}
+.is-pad.in-game #phone-pad {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 90px 24px 40vh;
+  background: radial-gradient(
+    circle at 50% 32%,
+    color-mix(in srgb, var(--color) 34%, var(--bg)),
+    var(--bg) 72%
+  );
+  text-align: center;
+  pointer-events: none;
+}
+#phone-pad-name {
+  font-family: var(--display);
+  font-size: 1.5rem;
+  color: var(--color);
+}
+#phone-pad-title {
+  font-family: var(--display);
+  font-size: 2.6rem;
+  line-height: 1.1;
+}
+#phone-pad-text {
+  font-size: 1rem;
+  color: var(--text-2);
+}
+@media (max-height: 500px) {
+  .is-pad.in-game #phone-pad {
+    padding: 60px 200px 20px;
+  }
+}
+/* All of this is on the big screen. */
+.is-pad.in-game #canvas-container canvas {
+  visibility: hidden;
+}
+.is-pad
+  :is(
+    #hud-players,
+    #kill-feed,
+    #callout-toast,
+    #chaos-banner,
+    #power-status,
+    #bottom-hint,
+    #btn-cam,
+    #btn-hud-gfx,
+    #btn-restart
+  ) {
+  display: none;
+}

@@ -28,6 +28,8 @@ export interface Slot {
 
 /** The part of the lobby that a host shares with guests. */
 export interface LobbySnapshot {
+  /** Whether the host is only a screen, for people who use their phone as the controller. */
+  party: boolean;
   arena: ArenaKey;
   rules: Rules;
   slots: Slot[];
@@ -41,6 +43,8 @@ export const MAX_LOCAL_HUMANS = 4;
 /** Who plays, where, and by which rules. The screen redraws from this whenever it changes. */
 export class Lobby {
   mode: PlayMode = 'SOLO';
+  /** Only in LAN mode; see LobbySnapshot. */
+  party = false;
   arena: ArenaKey = 'MEDIUM';
   rules: Rules = { ...DEFAULT_RULES };
   soloCount = 4;
@@ -82,15 +86,18 @@ export class Lobby {
     return this.slots.filter(isPlaying).length;
   }
 
-  setMode(mode: PlayMode, hostName = 'HOST'): void {
+  /** `hostName` is null for a screen without a rider of its own. */
+  setMode(mode: PlayMode, hostName: string | null = 'HOST'): void {
     this.update(() => {
       this.mode = mode;
+      this.party = mode === 'LAN' && hostName === null;
       this.slots.forEach((slot, i) => {
         slot.ready = false;
         slot.online = true;
         if (mode === 'LAN') {
-          slot.role = i === 0 ? 'HUMAN' : 'OPEN';
-          slot.name = i === 0 ? hostName : `OPEN P${i + 1}`;
+          const isHost = i === 0 && hostName !== null;
+          slot.role = isHost ? 'HUMAN' : 'OPEN';
+          slot.name = isHost ? hostName : `OPEN P${i + 1}`;
         } else {
           const humans = mode === 'SOLO' ? 1 : this.localCount;
           const players = mode === 'SOLO' ? this.soloCount : 4;
@@ -126,7 +133,7 @@ export class Lobby {
   /** Steps a slot through the roles it can have in the current mode. */
   cycleRole(index: number): void {
     const slot = this.slots[index];
-    if (index === 0 || slot.role === 'REMOTE') return;
+    if ((index === 0 && !this.party) || slot.role === 'REMOTE') return;
     this.update(() => {
       switch (this.mode) {
         case 'SOLO':
@@ -181,8 +188,8 @@ export class Lobby {
   }
 
   snapshot(): LobbySnapshot {
-    const { arena, rules, slots } = this;
-    return { arena, rules, slots };
+    const { party, arena, rules, slots } = this;
+    return { party, arena, rules, slots };
   }
 
   restore(snapshot: LobbySnapshot): void {
@@ -190,6 +197,11 @@ export class Lobby {
       Object.assign(this, snapshot);
     });
   }
+}
+
+/** Whoever joined a party first may start it from their phone. -1 if nobody is there. */
+export function captainOf(slots: readonly Slot[]): number {
+  return slots.findIndex(({ role, online }) => role === 'REMOTE' && online);
 }
 
 export function isPlaying(slot: Slot): boolean {

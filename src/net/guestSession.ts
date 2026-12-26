@@ -7,6 +7,7 @@ import {
   packInputs,
   PROTOCOL_VERSION,
   unpackTrail,
+  type Choice,
   type GuestMessage,
   type HostMessage,
   type RejectReason,
@@ -68,6 +69,14 @@ export class GuestSession {
   updateProfile(change: Partial<Profile>): void {
     Object.assign(this.options.profile, change);
     this.send({ t: 'profile', ...this.options.profile });
+  }
+
+  choose(choice: Choice): void {
+    this.send({ t: 'choose', choice });
+  }
+
+  go(): void {
+    this.send({ t: 'go' });
   }
 
   leave(): void {
