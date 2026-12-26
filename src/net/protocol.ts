@@ -32,7 +32,7 @@ import {
  * Raise this whenever a message or the movement of riders changes, so that old and new pages don't
  * try to play together.
  */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 export type RejectReason = 'full' | 'version' | 'kicked' | 'closed' | 'replaced';
 

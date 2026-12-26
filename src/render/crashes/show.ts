@@ -4,15 +4,19 @@ import { clamp } from '../../sim/math';
 import type { CrashSound } from '../../audio/crashSounds';
 import type { Effects } from '../effects';
 import type { FighterRig } from '../fighterRig';
+import { ADVENTURE_ACTS } from './adventureActs';
 import { ANIMAL_ACTS } from './animalActs';
 import { BODY_ACTS } from './bodyActs';
 import { FAIR_ACTS } from './fairActs';
 import { FOOD_ACTS } from './foodActs';
 import { GADGET_ACTS } from './gadgetActs';
+import { GARDEN_ACTS } from './gardenActs';
 import { GROUND_ACTS } from './groundActs';
 import { HOUSE_ACTS } from './houseActs';
 import { KITCHEN_ACTS } from './kitchenActs';
 import { MAGIC_ACTS } from './magicActs';
+import { OFFICE_ACTS } from './officeActs';
+import { PARTY_ACTS } from './partyActs';
 import { PROGRAM } from './program';
 import { giveBack, stockShelf, takeProp, type PropName, type Props } from './props';
 import { MIDDLE, pose, type CrashAct, type Scenery, type Story } from './scenery';
@@ -36,6 +40,10 @@ export const ACTS: readonly CrashAct[] = [
   ...MAGIC_ACTS,
   ...SPORT_ACTS,
   ...ZOO_ACTS,
+  ...OFFICE_ACTS,
+  ...ADVENTURE_ACTS,
+  ...GARDEN_ACTS,
+  ...PARTY_ACTS,
 ];
 
 const world = new Vector3();

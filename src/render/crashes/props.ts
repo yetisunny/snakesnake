@@ -1,24 +1,32 @@
+import { ADVENTURE_PROPS } from './adventureProps';
 import { ANIMAL_PROPS } from './animalProps';
 import { CLASSIC_PROPS } from './classicProps';
 import { FAIR_PROPS } from './fairProps';
 import { FOOD_PROPS } from './foodProps';
 import { GADGET_PROPS } from './gadgetProps';
+import { GARDEN_PROPS } from './gardenProps';
 import { HOUSE_PROPS } from './houseProps';
 import { KITCHEN_PROPS } from './kitchenProps';
 import { MAGIC_PROPS } from './magicProps';
+import { OFFICE_PROPS } from './officeProps';
+import { PARTY_PROPS } from './partyProps';
 import { SPORT_PROPS } from './sportProps';
 import { TOY_PROPS } from './toyProps';
 import { ZOO_PROPS } from './zooProps';
 
 const BUILDERS = {
+  ...ADVENTURE_PROPS,
   ...ANIMAL_PROPS,
   ...CLASSIC_PROPS,
   ...FAIR_PROPS,
   ...FOOD_PROPS,
   ...GADGET_PROPS,
+  ...GARDEN_PROPS,
   ...HOUSE_PROPS,
   ...KITCHEN_PROPS,
   ...MAGIC_PROPS,
+  ...OFFICE_PROPS,
+  ...PARTY_PROPS,
   ...SPORT_PROPS,
   ...TOY_PROPS,
   ...ZOO_PROPS,

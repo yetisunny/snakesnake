@@ -70,6 +70,8 @@ export const MEAT = matt(0x7a4226);
 export const BLACK = flat(0x05050d);
 export const WHITE = flat(0xffffff);
 export const LAMP = flat(0xffe14d);
+export const SKY = flat(0x5cc8ff);
+export const LAVA = flat(0xff6a1a);
 
 /** Seen from the inside as well, unlike the other iron. */
 export const INSIDE_IRON = new MeshBasicMaterial({
@@ -130,3 +132,6 @@ export const eyes = (x: number, y: number, apart: number): Part[] =>
     [EYE, WHITE, [x, y, side * apart]],
     [PUPIL, BLACK, [x + 0.13, y, side * apart]],
   ]);
+
+/** The same part on both sides. */
+export const pair = (make: (side: number) => Part): Part[] => [-1, 1].map(make);

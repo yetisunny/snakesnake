@@ -13,6 +13,7 @@ import {
   IRON,
   MEAT,
   ORANGE,
+  pair,
   PINK,
   PURPLE,
   RED,
@@ -25,8 +26,6 @@ import {
   WIND,
   type Part,
 } from './workshop';
-
-const pair = (make: (side: number) => Part): Part[] => [-1, 1].map(make);
 
 /** For the crashes in zooActs.ts. All of them look towards +X. */
 export const ZOO_PROPS = {

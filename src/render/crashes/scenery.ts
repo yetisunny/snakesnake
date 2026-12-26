@@ -86,6 +86,17 @@ export const shown = (t: number, from = 0) =>
 /** The size of something that is gone before the end, wherever it is. The planet is see-through. */
 export const leaving = (t: number) => Math.max(0.01, 1 - smooth(t, 0.86, 0.96));
 
+/** The same for a rider who is still in sight at the end. */
+export const vanishing = (t: number) => 1 - smooth(t, 0.92, 1) * 0.95;
+
+/** One leg forward and the other one back. `step` goes from -1 to 1. */
+export function stride({ legs, arms }: FighterRig, step: number): void {
+  legs[0].joint.rotation.x = step * 0.8;
+  legs[1].joint.rotation.x = -step * 0.8;
+  arms[0].joint.rotation.x = -step * 0.6;
+  arms[1].joint.rotation.x = step * 0.6;
+}
+
 const Y_AXIS = new Vector3(0, 1, 0);
 const between = new Vector3();
 
