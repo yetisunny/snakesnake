@@ -1,9 +1,9 @@
 import { LOW_FUEL } from '../config/tuning';
 import { PLAYER_COLORS } from '../config/players';
-import { HAZARDS } from '../config/hazards';
 import { BOOST_SECONDS, POWER_UPS } from '../config/powerUps';
 import type { Slot } from '../lobby/lobby';
-import type { Entrant, Match, MatchEvent } from '../sim/match';
+import type { Entrant } from '../sim/entrant';
+import type { Match, MatchEvent } from '../sim/match';
 import { byId, find, fromTemplate, setText } from './dom';
 import { pop } from './motion';
 
@@ -37,7 +37,6 @@ export class Hud {
   private readonly news = byId('kill-feed');
   private readonly calloutBox = byId('callout-toast');
   private readonly countdown = byId('countdown');
-  private readonly spectator = byId('spectator-bar');
   private readonly notice = byId('match-notice');
   private readonly hint = byId('bottom-hint');
   private readonly boostChip = byId('status-boost');
@@ -70,7 +69,6 @@ export class Hud {
     this.bar.classList.add('hidden');
     this.countdown.replaceChildren();
     this.boostChip.hidden = true;
-    this.showSpectated(null);
     this.showNotice(null);
     document.body.classList.remove('in-game');
   }
@@ -78,14 +76,14 @@ export class Hud {
   /** `me` is the only rider steered from this device, if there is just one. */
   update({ entrants, arena }: Match, me: Entrant | undefined): void {
     showTimeLeft(this.boostChip, me?.alive ? me.state.boost / BOOST_SECONDS : 0);
-    for (const { slot, alive, state } of entrants) {
+    for (const { slot, alive, ghost, state } of entrants) {
       const pill = this.pills.get(slot);
       if (!pill) continue;
       const fuel = `${Math.round(state.fuel)}%`;
-      // With several planets, where a rider is matters more than their fuel, which has a bar.
-      const where = arena.planets.length > 1 ? arena.planets[state.planet].name : fuel;
-      setText(pill.state, alive ? where : 'KO');
-      pill.root.classList.toggle('ko', !alive);
+      const where = arena.planets.length > 1 ? arena.planets[state.planet].name : '';
+      setText(pill.state, alive ? where : ghost ? 'BOO!' : 'KO');
+      pill.root.classList.toggle('ko', !alive && !ghost);
+      pill.root.classList.toggle('haunting', ghost);
       if (pill.fuel.style.width !== fuel) pill.fuel.style.width = fuel;
       pill.fuel.classList.toggle('low', state.fuel <= LOW_FUEL);
       pill.dot.classList.toggle('air', !state.grounded);
@@ -105,20 +103,27 @@ export class Hud {
         break;
       case 'pickup': {
         const { name, hint } = POWER_UPS[event.power];
-        if (mySlots.includes(event.slot)) {
+        // Someone who plays alone sees it at the bottom of the screen for as long as it works.
+        if (mySlots.length > 1 && mySlots.includes(event.slot)) {
           this.showCallout(event.slot, slots, `${name} · ${hint}`, HINT_MS);
         }
         break;
       }
       case 'crash':
-        this.addNews(event.text);
+        // The death screen already says it.
+        if (!mySlots.includes(event.slot)) this.addNews(event.text);
         break;
-      case 'hazard': {
-        const { slot, kind } = event.hazard;
-        this.addNews(`${slots[slot].name} ${HAZARDS[kind].deed}!`);
+      case 'revive':
+        this.showCallout(event.slot, slots, 'IS BACK FROM THE DEAD!', HINT_MS);
         break;
-      }
+      // Has its own sign; see chaosBanner.ts.
+      case 'chaos':
+      case 'offer':
+      case 'ghost':
+      case 'snag':
+      case 'hazard':
       case 'erupt':
+      case 'pulse':
       case 'jump':
       case 'land':
       case 'capture':
@@ -127,11 +132,6 @@ export class Hud {
       case 'over':
         break;
     }
-  }
-
-  showSpectated(name: string | null): void {
-    this.spectator.classList.toggle('show', name !== null);
-    if (name !== null) setText(byId('spec-target'), name);
   }
 
   showNotice(text: string | null): void {

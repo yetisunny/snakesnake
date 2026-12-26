@@ -1,4 +1,5 @@
 import type { MatchEvent } from '../sim/match';
+import type { Hat } from '../sim/rules';
 import type { Slot } from './lobby';
 
 /** Points for outliving a rival, for a rival crashing into your trail, and for winning a round. */
@@ -50,6 +51,18 @@ export function standings(slots: readonly Slot[], playing: readonly number[]): S
       const rank = rankBy(now, slot);
       return { slot, rank, climbed: rankBy(before, slot) - rank };
     });
+}
+
+/** Crowns for whoever leads and a traffic cone for whoever is last, once there is a difference. */
+export function hats(slots: readonly Slot[], playing: readonly number[]): Map<number, Hat> {
+  const points = playing.map((slot) => slots[slot].points);
+  const [most, least] = [Math.max(...points), Math.min(...points)];
+  const given = new Map<number, Hat>();
+  if (most === least) return given;
+  const last = playing.filter((slot) => slots[slot].points === least);
+  if (last.length === 1) given.set(last[0], 'CONE');
+  for (const slot of playing) if (slots[slot].points === most) given.set(slot, 'CROWN');
+  return given;
 }
 
 /** The slot that has won the match, or null to play on. A tie for first place needs another round. */

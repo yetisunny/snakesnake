@@ -1,14 +1,18 @@
-import { Group, Vector3 } from 'three';
+import { Color, Group, Vector3 } from 'three';
+import { CHAOS } from '../config/ghosts';
+import { METEOR_RADIUS } from '../config/hazards';
 import { PLAYER_COLORS } from '../config/players';
 import { ITEM_HEIGHT, POWER_UPS } from '../config/powerUps';
 import { nearestPlanet } from '../sim/arena';
-import { hazardInfo, type HazardSetup } from '../sim/hazards';
-import type { Entrant, Match, MatchEvent } from '../sim/match';
+import { PATHS, type Entrant } from '../sim/entrant';
+import type { HazardSetup } from '../sim/hazards';
+import type { Match, MatchEvent } from '../sim/match';
 import type { Effects } from './effects';
-import { HazardViews, type HazardPreview } from './hazardViews';
+import { Grave } from './grave';
+import { HazardViews } from './hazardViews';
 import { ItemViews } from './itemViews';
 import type { Quality } from './quality';
-import { RiderView } from './riderView';
+import { RiderView, type CrashStyle } from './riderView';
 import { TrailMesh } from './trailMesh';
 import { TRAIL_HEIGHT } from '../config/tuning';
 
@@ -17,6 +21,14 @@ const EXHAUST_SECONDS = 0.055;
 const FIREWORKS = 5;
 const FIREWORK_SECONDS = 0.16;
 
+/** Someone can come back to life once. */
+const LIVES = 2;
+/** The gravestone comes up in the last moment of a crash, so nobody has to wait for it. */
+const GRAVE_LEAD = 0.25;
+/** A body that only tumbles off is gone by then. */
+const TUMBLE_SECONDS = 1.3;
+
+const WHITE = new Color(0xffffff);
 const anchor = new Vector3();
 const exhaust = new Vector3();
 const down = new Vector3();
@@ -25,8 +37,11 @@ interface Actor {
   entrant: Entrant;
   color: number;
   rider: RiderView;
-  trail: TrailMesh;
+  /** One for each of the entrant's paths. */
+  trails: TrailMesh[];
   nextExhaust: number;
+  /** One for each time they can crash in a round. */
+  graves: Grave[];
 }
 
 /** Everything drawn for one round: riders, trails, and the effects they cause. */
@@ -34,6 +49,7 @@ export class MatchScene {
   readonly object = new Group();
   /** How strongly the cameras shake. Fades by itself. */
   shake = 0;
+  crashStyle: CrashStyle = 'FILM';
   private readonly actors = new Map<number, Actor>();
   private readonly items: ItemViews;
   private readonly hazards: HazardViews;
@@ -49,25 +65,34 @@ export class MatchScene {
     this.object.add(this.items.object, this.hazards.object);
     for (const entrant of match.entrants) {
       const color = PLAYER_COLORS[entrant.slot].hex;
-      const rider = new RiderView(entrant, match.arena, color);
-      const trail = new TrailMesh(entrant.trail, match.arena, color, quality);
-      this.actors.set(entrant.slot, { entrant, color, rider, trail, nextExhaust: 0 });
-      this.object.add(rider.object, trail.object);
+      const rider = new RiderView(entrant, match.arena, color, effects);
+      const trails = entrant.paths.map((path, i) => {
+        const paint = i === PATHS.GHOST ? new Color(color).lerp(WHITE, 0.55).getHex() : color;
+        return new TrailMesh(path, match.arena, paint, quality);
+      });
+      const graves = Array.from(
+        { length: LIVES },
+        () => new Grave(entrant.name, PLAYER_COLORS[entrant.slot].css),
+      );
+      this.actors.set(entrant.slot, { entrant, color, rider, trails, graves, nextExhaust: 0 });
+      this.object.add(rider.object, ...[...trails, ...graves].map(({ object }) => object));
     }
-  }
-
-  /** What people who are out are aiming at. Set this every frame. */
-  set previews(previews: readonly HazardPreview[]) {
-    this.hazards.previews = previews;
   }
 
   camera(slot: number) {
     return this.actors.get(slot)?.rider.camera;
   }
 
+  /** How long the crash of this rider takes to watch. */
+  crashSeconds(slot: number): number {
+    return this.actors.get(slot)?.rider.crashSeconds ?? 0;
+  }
+
   setQuality(quality: Quality): void {
     this.items.setQuality(quality);
-    for (const { trail } of this.actors.values()) trail.setQuality(quality);
+    for (const { trails } of this.actors.values()) {
+      for (const trail of trails) trail.setQuality(quality);
+    }
   }
 
   react(event: MatchEvent): void {
@@ -78,6 +103,9 @@ export class MatchScene {
       if (champion) champion.rider.cheering = true;
     }
     if (event.kind === 'erupt') this.erupt(event.hazard);
+    if (event.kind === 'pulse') {
+      this.shake = Math.max(this.shake, event.chaos.kind === 'QUAKE' ? 1 : 0.3);
+    }
     if (event.kind === 'spawn') {
       const { color } = POWER_UPS[event.item.power];
       anchor.fromArray(event.item.pos);
@@ -103,7 +131,15 @@ export class MatchScene {
         this.effects.ring(pos, up, color);
         break;
       case 'crash':
-        rider.crash();
+        rider.crash(this.crashStyle);
+        actor.graves
+          .find(({ used }) => !used)
+          ?.place(
+            nearestPlanet(this.match.arena, pos),
+            pos,
+            entrant.pose.forward,
+            this.crashStyle === 'FLAT' ? TUMBLE_SECONDS : rider.crashSeconds - GRAVE_LEAD,
+          );
         this.shake = Math.max(this.shake, 0.7);
         this.effects.burst(pos, up, color, { count: 30, speed: [4, 13], lifetime: 0.68 });
         this.effects.burst(pos, up, 0xffffff, { count: 10, speed: [8, 18], lifetime: 0.3 });
@@ -116,6 +152,19 @@ export class MatchScene {
         this.effects.ring(pos, up, glow, 1.6);
         break;
       }
+      case 'ghost':
+        rider.rise();
+        this.effects.burst(pos, up, 0xffffff, { count: 18, speed: [2, 6], lifetime: 0.6 });
+        break;
+      case 'snag':
+        this.effects.burst(pos, up, 0xd9c8ff, { count: 12, speed: [1, 4], lifetime: 0.5 });
+        break;
+      case 'revive':
+        rider.rise();
+        this.effects.burst(pos, up, color, { count: 34, speed: [4, 12], lifetime: 0.7 });
+        this.effects.ring(pos, up, color, 5);
+        break;
+      case 'offer':
       case 'callout':
         break;
     }
@@ -127,12 +176,17 @@ export class MatchScene {
     this.hazards.update();
     this.celebrate(dt);
     for (const actor of this.actors.values()) {
-      const { entrant, rider, trail } = actor;
+      const { entrant, rider, trails, graves } = actor;
       const { pos, up, forward } = entrant.pose;
-      rider.update(dt, this.shake);
-      trail.update(dt, entrant.alive ? anchor.copy(pos).addScaledVector(up, TRAIL_HEIGHT) : null);
+      rider.update(dt, this.shake, this.match.clock);
+      for (const grave of graves) grave.update(dt);
+      anchor.copy(pos).addScaledVector(up, TRAIL_HEIGHT);
+      trails.forEach((trail, i) => {
+        trail.update(dt, entrant.riding && i === entrant.path ? anchor : null);
+      });
 
       const { thrusting, boost } = entrant.state;
+      // Ghosts just float.
       if (!entrant.alive || (!thrusting && boost <= 0)) continue;
       actor.nextExhaust -= dt;
       if (actor.nextExhaust > 0) continue;
@@ -150,14 +204,14 @@ export class MatchScene {
 
   private erupt(hazard: HazardSetup): void {
     const { center, radius } = this.match.arena.planets[hazard.planet];
-    const { color, radius: size } = hazardInfo(hazard);
+    // Lava comes up all around; there is no single place to show it.
+    if (hazard.kind !== 'METEOR') return;
+    const { color } = CHAOS.METEORS;
     down.fromArray(hazard.up);
     exhaust.copy(center).addScaledVector(down, radius);
-    const heavy = hazard.kind === 'METEOR';
-    this.shake = Math.max(this.shake, heavy ? 0.6 : 0.15);
-    const speed = heavy ? ([5, 14] as const) : ([2, 7] as const);
-    this.effects.burst(exhaust, down, color, { count: heavy ? 34 : 14, speed, lifetime: 0.5 });
-    this.effects.ring(exhaust, down, color, size);
+    this.shake = Math.max(this.shake, 0.45);
+    this.effects.burst(exhaust, down, color, { count: 26, speed: [5, 15], lifetime: 0.5 });
+    this.effects.ring(exhaust, down, color, METEOR_RADIUS);
   }
 
   private celebrate(dt: number): void {
@@ -177,9 +231,10 @@ export class MatchScene {
   dispose(): void {
     this.items.dispose();
     this.hazards.dispose();
-    for (const { rider, trail } of this.actors.values()) {
+    for (const { rider, trails, graves } of this.actors.values()) {
       rider.dispose();
-      trail.dispose();
+      for (const grave of graves) grave.dispose();
+      for (const trail of trails) trail.dispose();
     }
   }
 }

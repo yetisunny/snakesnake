@@ -4,7 +4,11 @@ export interface KeyScheme {
   left: readonly string[];
   right: readonly string[];
   jump: readonly string[];
+  jumpLabel: string;
   jet: readonly string[];
+  /** What someone who is out does to everyone. */
+  power: readonly string[];
+  powerLabel: string;
 }
 
 export const SINGLE_PLAYER_KEYS: KeyScheme = {
@@ -12,7 +16,10 @@ export const SINGLE_PLAYER_KEYS: KeyScheme = {
   left: ['KeyA', 'ArrowLeft'],
   right: ['KeyD', 'ArrowRight'],
   jump: ['KeyW', 'ArrowUp'],
+  jumpLabel: 'W',
   jet: ['Space', 'ShiftRight', 'ArrowDown'],
+  power: ['KeyE', 'Enter'],
+  powerLabel: 'E',
 };
 
 /** For up to four people at one keyboard. */
@@ -22,28 +29,40 @@ export const SHARED_KEYS: readonly KeyScheme[] = [
     left: ['KeyA'],
     right: ['KeyD'],
     jump: ['KeyW'],
+    jumpLabel: 'W',
     jet: ['Space'],
+    power: ['KeyE'],
+    powerLabel: 'E',
   },
   {
     label: '◀/▶ · ▲ · RShift',
     left: ['ArrowLeft'],
     right: ['ArrowRight'],
     jump: ['ArrowUp'],
+    jumpLabel: '▲',
     jet: ['ShiftRight', 'ArrowDown'],
+    power: ['Enter'],
+    powerLabel: 'Enter',
   },
   {
     label: 'J/L · I · K/U',
     left: ['KeyJ'],
     right: ['KeyL'],
     jump: ['KeyI'],
+    jumpLabel: 'I',
     jet: ['KeyK', 'KeyU'],
+    power: ['KeyO'],
+    powerLabel: 'O',
   },
   {
     label: 'F/H · T · G/Y',
     left: ['KeyF'],
     right: ['KeyH'],
     jump: ['KeyT'],
+    jumpLabel: 'T',
     jet: ['KeyG', 'KeyY'],
+    power: ['KeyB'],
+    powerLabel: 'B',
   },
 ];
 

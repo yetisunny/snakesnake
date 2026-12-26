@@ -1,9 +1,9 @@
 import { Vector3 } from 'three';
-import type { HazardKind } from '../config/hazards';
-import { TICK, TRAIL_FADE_SECONDS } from '../config/tuning';
+import { TICK } from '../config/tuning';
 import { altitudeOver, nearestPlanet } from '../sim/arena';
 import { easing, orthonormalize, safeNormalize } from '../sim/math';
-import { Match, type Entrant } from '../sim/match';
+import type { Entrant } from '../sim/entrant';
+import { Match } from '../sim/match';
 import { RiderState, stepRider, type RiderInput } from '../sim/rider';
 import type { RoundSetup } from '../sim/rules';
 import {
@@ -33,7 +33,6 @@ export interface RemoteMatchOptions {
   mySlot: number;
   readInput: () => RiderInput;
   sendInputs: (seq: number, inputs: RiderInput[]) => void;
-  sendHazard: (kind: HazardKind, planet: number, up: [number, number, number]) => void;
   /** Set when joining a round that is already running. */
   resume?: Resume | null;
   /** Seconds. Replaceable for tests. */
@@ -72,19 +71,22 @@ export class RemoteMatch extends Match {
       this.clock = resume.clock;
       for (const item of resume.items) this.items.set(item.id, item);
       for (const hazard of resume.hazards) super.applyEvent({ kind: 'hazard', hazard });
-      for (const entrant of this.entrants) entrant.alive = resume.alive.includes(entrant.slot);
+      for (const chaos of resume.chaos) this.chaos.set(chaos.id, chaos);
+      for (const { slot, ...status } of resume.entrants) {
+        const entrant = this.entrant(slot);
+        if (entrant) Object.assign(entrant, status);
+      }
     } else {
       this.startTrails();
     }
   }
 
-  /** The host decides, and answers with an event if it agrees. */
-  override placeHazard(slot: number, kind: HazardKind, planet: number, up: Vector3): void {
-    if (this.canPlaceHazard(slot)) this.options.sendHazard(kind, planet, up.toArray());
-  }
-
   protected override onErupt(): void {
     // The host moves the riders that a hazard hits.
+  }
+
+  protected override onPulse(): void {
+    // The same goes for these.
   }
 
   receiveSnapshot(snapshot: Snapshot): void {
@@ -116,11 +118,11 @@ export class RemoteMatch extends Match {
 
   protected override play(dt: number): void {
     this.follow(dt);
-    if (this.me?.alive) this.predict(this.me, dt);
+    if (this.me && !(this.me.spent && !this.me.riding)) this.predict(this.me, dt);
   }
 
   protected override coast(dt: number): void {
-    if (this.predicting && this.me?.alive) {
+    if (this.predicting && this.me?.riding) {
       // Hand my rider over from prediction to the host's version without a visible jump.
       this.predicting = false;
       const shown = this.me.pose.pos.clone();
@@ -146,9 +148,7 @@ export class RemoteMatch extends Match {
       const next = this.eventQueue.shift();
       if (next) this.applyEvent(next.event);
     }
-    if (this.setup.rules.trails === 'FADING') {
-      for (const { trail } of this.entrants) trail.prune(this.clock - TRAIL_FADE_SECONDS);
-    }
+    this.pruneTrails();
 
     while (this.snapshots.length > 2 && this.snapshots[1].time <= this.clock) {
       this.snapshots.shift();
@@ -158,7 +158,7 @@ export class RemoteMatch extends Match {
     const span = to.time - from.time;
     const blend = span > 0 ? Math.min(1, Math.max(0, (this.clock - from.time) / span)) : 1;
     for (const entrant of this.entrants) {
-      if (entrant.alive && !(entrant === this.me && this.predicting)) {
+      if (entrant.riding && !(entrant === this.me && this.predicting)) {
         this.place(entrant, from, to, blend);
       }
     }
@@ -182,18 +182,17 @@ export class RemoteMatch extends Match {
     if (!entrant) return;
     point.fromArray(update.pos);
     safeNormalize(up.subVectors(point, nearestPlanet(this.arena, point).center));
-    entrant.trail.append(point, up, update.altitude, update.time);
+    entrant.paths[update.path].append(point, up, update.altitude, update.time);
   }
 
   protected override applyEvent(event: SharedEvent): void {
     super.applyEvent(event);
     if (event.kind === 'finish') {
-      this.finish(event.winner, event.text);
+      this.finish(event.winner, event.text, event.awards);
       return;
     }
-    if (event.kind === 'crash') {
-      const entrant = this.entrant(event.slot);
-      if (entrant) entrant.alive = false;
+    if (event.kind === 'ghost' && event.slot === this.me?.slot) {
+      copyMotion(this.me.state, this.previous);
     }
     this.onEvent(event);
   }
@@ -209,6 +208,8 @@ export class RemoteMatch extends Match {
       const input = this.options.readInput();
       this.unconfirmed.push({ seq: ++this.lastSeq, input });
       sampled = true;
+      // Someone who is out only chooses what to do.
+      if (!me.riding) continue;
       copyMotion(me.state, this.previous);
       stepRider(me.state, input, TICK, this.worldFor(me), ({ kind }) => {
         this.onEvent({ kind, slot: me.slot });
@@ -219,6 +220,7 @@ export class RemoteMatch extends Match {
       this.options.sendInputs(this.lastSeq, recent);
     }
 
+    if (!me.riding) return;
     const blend = this.accumulator / TICK;
     this.correction.multiplyScalar(1 - easing(10, dt));
     me.pose.pos.lerpVectors(this.previous.pos, me.state.pos, blend).add(this.correction);
@@ -229,12 +231,13 @@ export class RemoteMatch extends Match {
   /** Takes the host's state for my rider and replays the inputs it hadn't seen yet. */
   private reconcile(snapshot: Snapshot): void {
     const { me } = this;
-    const packed = me?.alive && snapshot.riders.find(([slot]) => slot === me.slot);
-    if (!packed) return;
+    if (!me) return;
     const confirmed = snapshot.acks[me.slot] ?? 0;
     while (this.unconfirmed.length > 0 && this.unconfirmed[0].seq <= confirmed) {
       this.unconfirmed.shift();
     }
+    const packed = me.riding && snapshot.riders.find(([slot]) => slot === me.slot);
+    if (!packed) return;
 
     const { state } = me;
     const expected = predicted.copy(state.pos);

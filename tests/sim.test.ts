@@ -3,20 +3,36 @@ import { describe, expect, it, vi } from 'vitest';
 import { ARENAS, type ArenaKey } from '../src/config/arenas';
 import { FIGHTERS } from '../src/config/fighters';
 import {
-  HAZARD_CHARGE_SECONDS,
-  HAZARD_KINDS,
-  HAZARD_WARNING_SECONDS,
-  type HazardKind,
-} from '../src/config/hazards';
+  CHAOS,
+  CHAOS_KINDS,
+  CHAOS_WARNING_SECONDS,
+  GHOST_CHARGE_SECONDS,
+  GHOST_HARMLESS_SECONDS,
+  GHOST_PACE,
+  GHOST_TRAIL_SECONDS,
+  SNAG_PACE,
+  SNAG_SECONDS,
+  type ChaosKind,
+} from '../src/config/ghosts';
 import { BOOST_SPEED, ITEM_HEIGHT, type PowerUp } from '../src/config/powerUps';
-import { COUNT_SECONDS, OWN_TRAIL_SKIP, TICK, TRAIL_STEP } from '../src/config/tuning';
+import {
+  COUNT_SECONDS,
+  OWN_TRAIL_SKIP,
+  TICK,
+  TRAIL_HEIGHT,
+  TRAIL_STEP,
+} from '../src/config/tuning';
 import { altitudeOver, createArena, spawnPoints } from '../src/sim/arena';
 import { BotController } from '../src/sim/bot';
+import { effectsAt, type ChaosSetup } from '../src/sim/chaos';
 import { touchTrail } from '../src/sim/collision';
+import { PATHS, type Entrant } from '../src/sim/entrant';
+import { distanceToHazard } from '../src/sim/hazards';
 import { LocalMatch, type Controller } from '../src/sim/localMatch';
 import { segmentDistanceSq } from '../src/sim/math';
 import type { MatchEvent } from '../src/sim/match';
 import { NEUTRAL_INPUT, RiderState, stepRider, type RiderInput } from '../src/sim/rider';
+import { RoundStats } from '../src/sim/roundStats';
 import { DEFAULT_RULES, type RoundSetup } from '../src/sim/rules';
 import { TrailPath } from '../src/sim/trail';
 
@@ -47,6 +63,7 @@ function setup(entrants: number, change: Partial<RoundSetup> = {}): RoundSetup {
       slot,
       name: `P${slot + 1}`,
       fighter: slot,
+      hat: null,
     })),
     ...change,
   };
@@ -215,11 +232,32 @@ describe('trails', () => {
   });
 });
 
+describe('RoundStats', () => {
+  it('gives prizes to whoever stands out, and to different riders first', () => {
+    const stats = new RoundStats();
+    for (let i = 0; i < 9; i++) stats.add('JUMPS', 0);
+    stats.add('JUMPS', 1, 2);
+    stats.add('AIR', 0, 12.7);
+    stats.add('SELF', 2);
+    // Two with the same score, and too little to mention.
+    stats.add('EMPTY', 1);
+    stats.add('EMPTY', 2);
+    stats.add('PASSES', 1);
+    stats.crashed(1, 4.2);
+    stats.crashed(2, 1);
+    const awards = stats.awards();
+    expect(awards).toHaveLength(3);
+    expect(new Set(awards.map(({ slot }) => slot))).toEqual(new Set([0, 1, 2]));
+    expect(awards).toContainEqual({ kind: 'FIRST', slot: 1, value: 4 });
+    expect(awards).toContainEqual({ kind: 'SELF', slot: 2, value: 1 });
+  });
+});
+
 describe('LocalMatch', () => {
   const straight: Controller = { sample: () => NEUTRAL_INPUT };
 
   it('counts down in equal steps', () => {
-    const entrants = [0, 1].map((slot) => ({ slot, name: `P${slot + 1}`, fighter: 0 }));
+    const entrants = [0, 1].map((slot) => ({ slot, name: `P${slot + 1}`, fighter: 0, hat: null }));
     const match = new LocalMatch(
       { arena: 'MEDIUM', rules: DEFAULT_RULES, round: 1, entrants },
       () => straight,
@@ -307,93 +345,207 @@ describe('LocalMatch', () => {
     expect(normal.state.vel.length()).toBeCloseTo(normal.fighter.runSpeed);
   });
 
-  /** A round of three in which the last one is out, and may change the ground. */
-  function haunted(): { match: LocalMatch; ahead: (seconds: number) => Vector3 } {
-    const rules = { ...DEFAULT_RULES, ownTrail: 'SAFE' as const, powerUps: 'OFF' as const };
-    const match = new LocalMatch(setup(3, { arena: 'GIANT', rules }), () => straight);
-    play(match, 4);
-    match.entrants[2].alive = false;
-    const { state, fighter } = match.entrants[0];
-    const ahead = (seconds: number) => {
-      const angle = (fighter.runSpeed * seconds) / match.arena.planets[0].radius;
-      return state.up
+  const calm = { ...DEFAULT_RULES, ownTrail: 'SAFE' as const, powerUps: 'OFF' as const };
+
+  const wake: Controller = {
+    sample: ({ riding }) => ({ ...NEUTRAL_INPUT, jumpPressed: !riding }),
+  };
+
+  /** Takes someone out, and lets them come back as a ghost without the wait. */
+  function turnIntoGhost(match: LocalMatch, entrant: Entrant): MatchEvent[] {
+    entrant.crash(match.clock - GHOST_CHARGE_SECONDS);
+    const events = play(match, TICK * 2.5);
+    expect(entrant).toMatchObject({ ghost: true, power: null });
+    return events;
+  }
+
+  /** A round of three on a big planet, in which the last one is out. */
+  function threesome(last: Controller = wake) {
+    const match = new LocalMatch(setup(3, { arena: 'GIANT', rules: calm }), (slot) =>
+      slot === 2 ? last : straight,
+    );
+    play(match, 3);
+    const [victim, other, ghost] = match.entrants;
+    return { match, victim, other, ghost };
+  }
+
+  function haunted() {
+    const round = threesome();
+    return { ...round, events: turnIntoGhost(round.match, round.ghost) };
+  }
+
+  /** Puts a piece of ghost trail right across the way of someone. */
+  function cutOff(match: LocalMatch, ghost: Entrant, { state }: Entrant): void {
+    const path = ghost.paths[PATHS.GHOST];
+    const spot = new Vector3();
+    for (let i = -8; i <= 8; i++) {
+      spot
+        .copy(state.pos)
+        .addScaledVector(state.up, TRAIL_HEIGHT)
+        .addScaledVector(state.forward, 1.5)
+        .addScaledVector(state.right, i * TRAIL_STEP * 1.01);
+      path.append(spot, state.up, 0, match.clock);
+    }
+  }
+
+  it('lets nobody become a ghost before it is charged, or without asking', () => {
+    let pressed = true;
+    const four = new LocalMatch(setup(4, { arena: 'CLUSTER', rules: calm }), () => ({
+      sample: ({ riding }) => ({ ...NEUTRAL_INPUT, jumpPressed: !riding && pressed }),
+    }));
+    play(four, 3);
+    const out = four.entrants[3];
+    out.crash(four.clock);
+    play(four, 1);
+    expect(out.ghost).toBe(false);
+    out.since -= GHOST_CHARGE_SECONDS;
+    pressed = false;
+    play(four, 0.1);
+    expect(out.ghost).toBe(false);
+    pressed = true;
+    play(four, 0.1);
+    expect(out.ghost).toBe(true);
+  });
+
+  it('turns whoever crashed into a slower ghost, that is harmless at first', () => {
+    const { match, ghost, victim, events } = haunted();
+    expect(events).toContainEqual(expect.objectContaining({ kind: 'ghost', slot: 2 }));
+    expect(ghost).toMatchObject({ alive: false, ghost: true });
+    play(match, 1);
+    expect(ghost.state.vel.length()).toBeLessThan(victim.state.vel.length());
+    expect(ghost.trail.points).toHaveLength(0);
+    play(match, GHOST_HARMLESS_SECONDS + GHOST_TRAIL_SECONDS + 1);
+    const [oldest] = ghost.trail.points;
+    expect(match.clock - oldest.time).toBeLessThan(GHOST_TRAIL_SECONDS + 0.2);
+  });
+
+  it('slows a ghost down that goes through a trail, until a moment later', () => {
+    const { match, ghost, victim } = haunted();
+    play(match, GHOST_HARMLESS_SECONDS + 0.1);
+    expect(ghost.state.snag).toBe(0);
+    const speed = ghost.state.vel.length();
+    // A wall of someone else, right across.
+    const { state } = ghost;
+    const path = victim.paths[PATHS.LATER];
+    for (let i = -8; i <= 8; i++) {
+      const spot = state.pos
         .clone()
-        .multiplyScalar(Math.cos(angle))
-        .addScaledVector(state.forward, Math.sin(angle));
-    };
-    return { match, ahead };
+        .addScaledVector(state.up, TRAIL_HEIGHT)
+        .addScaledVector(state.forward, 1.5)
+        .addScaledVector(state.right, i * TRAIL_STEP * 1.01);
+      path.append(spot, state.up, 0, match.clock);
+    }
+    const events = play(match, 0.4);
+    expect(events.filter(({ kind }) => kind === 'snag')).toEqual([{ kind: 'snag', slot: 2 }]);
+    expect(ghost.ghost).toBe(true);
+    expect(state.vel.length()).toBeCloseTo(speed * SNAG_PACE, 1);
+    play(match, 1 + SNAG_SECONDS);
+    expect(state.snag).toBe(0);
+    expect(state.vel.length()).toBeCloseTo(speed, 1);
+  });
+
+  it('brings a ghost back once for catching someone, but never when two are left', () => {
+    const { match, ghost, victim } = haunted();
+    cutOff(match, ghost, victim);
+    const last = play(match, 0.5);
+    expect(last).toContainEqual(expect.objectContaining({ kind: 'crash', slot: 0, by: 2 }));
+    expect(last.some(({ kind }) => kind === 'revive')).toBe(false);
+    expect(match.phase).not.toBe('PLAYING');
+
+    const four = new LocalMatch(setup(4, { arena: 'GIANT', rules: calm }), () => wake);
+    play(four, 3);
+    const [first, , , haunter] = four.entrants;
+    turnIntoGhost(four, haunter);
+    cutOff(four, haunter, first);
+    expect(play(four, 0.5)).toContainEqual({ kind: 'revive', slot: 3 });
+    expect(haunter).toMatchObject({ alive: true, ghost: false, revived: true });
+    expect(haunter.isSafe(four.clock)).toBe(true);
+
+    // One choice per round, so the second time is the last.
+    haunter.crash(four.clock - GHOST_CHARGE_SECONDS);
+    play(four, 0.2);
+    expect(haunter.riding).toBe(false);
+  });
+
+  it('lets someone who is out use a power instead of becoming a ghost', () => {
+    const both: RiderInput = { ...NEUTRAL_INPUT, powerPressed: true };
+    let input = both;
+    const { match, ghost } = threesome({ sample: () => input });
+    ghost.crash(match.clock);
+    expect(play(match, 1).map(({ kind }) => kind)).not.toContain('chaos');
+    ghost.since -= GHOST_CHARGE_SECONDS;
+    const kinds = play(match, 0.1).map(({ kind }) => kind);
+    expect(kinds.filter((kind) => kind === 'offer' || kind === 'chaos')).toEqual([
+      'offer',
+      'chaos',
+    ]);
+    input = { ...both, jumpPressed: true };
+    play(match, 0.5);
+    expect(ghost).toMatchObject({ ghost: false, alive: false, spent: true, power: null });
+    expect(match.chaos.size).toBe(1);
+  });
+
+  /** Lets the third rider use this power, and plays until just after it starts to work. */
+  function unleash(power: ChaosKind, prepare: (match: LocalMatch) => void = () => undefined) {
+    let pressed = false;
+    const round = threesome({ sample: () => ({ ...NEUTRAL_INPUT, powerPressed: pressed }) });
+    const { match, ghost } = round;
+    ghost.crash(match.clock - GHOST_CHARGE_SECONDS);
+    play(match, TICK * 1.5);
+    ghost.power = power;
+    pressed = true;
+    const events = play(match, TICK * 1.5);
+    prepare(match);
+    events.push(...play(match, CHAOS_WARNING_SECONDS + 0.05));
+    return { ...round, events };
   }
 
-  function haunt(kind: HazardKind, seconds: number) {
-    const { match, ahead } = haunted();
-    match.placeHazard(2, kind, 0, ahead(HAZARD_WARNING_SECONDS + 0.5));
-    return { match, victim: match.entrants[0], events: play(match, seconds) };
-  }
+  it.each(CHAOS_KINDS)('%s warns first, and is over in time', (power) => {
+    const { match, events } = unleash(power);
+    const start = events.findIndex(({ kind }) => kind === 'chaos');
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(events.findIndex(({ kind }) => kind === 'pulse')).toBeGreaterThan(start);
+    expect(match.chaos.size).toBe(1);
+    for (let t = 0; t < CHAOS[power].seconds + 0.2; t += TICK) match.advance(TICK);
+    if (match.phase === 'PLAYING') expect(match.chaos.size + match.hazards.size).toBe(0);
+  });
 
-  it.each(['SPIKE', 'HOLE', 'LAVA'] as const)('a spectator can end a round with %s', (kind) => {
-    const { victim, events } = haunt(kind, HAZARD_WARNING_SECONDS + 0.8);
-    expect(victim.alive).toBe(false);
+  it('throws everyone up in a quake, and lets them live', () => {
+    const { victim, other } = unleash('QUAKE');
+    expect(victim.state.grounded || other.state.grounded).toBe(false);
+    expect(victim.alive && other.alive).toBe(true);
+  });
+
+  it('burns whoever runs into the lava', () => {
+    const { events } = unleash('LAVA', (match) => {
+      const [lava] = match.hazards.values();
+      const [{ state }] = match.entrants;
+      lava.up = state.right.toArray();
+      const { radius } = match.arena.planets[0];
+      expect(distanceToHazard(lava, state.up, radius)).toBeLessThan(0);
+    });
     expect(events).toContainEqual(expect.objectContaining({ kind: 'crash', slot: 0, by: 2 }));
   });
 
-  it('launches and knocks riders, who land again and live', () => {
-    const pad = haunt('PAD', HAZARD_WARNING_SECONDS + 0.7);
-    expect(pad.victim.state.altitude).toBeGreaterThan(1);
-    play(pad.match, 5);
-    expect(pad.victim).toMatchObject({ alive: true, state: { grounded: true } });
-
-    const { match, ahead } = haunted();
-    match.placeHazard(2, 'METEOR', 0, ahead(HAZARD_WARNING_SECONDS + 0.1));
-    play(match, HAZARD_WARNING_SECONDS + 0.2);
-    expect(match.entrants[0].state.grounded).toBe(false);
-  });
-
-  it('leaves little steering on ice', () => {
-    const turned = (kind: HazardKind | null) => {
+  it('changes how everyone moves, except the ghosts', () => {
+    const turned = (kind: ChaosKind | null) => {
       const { rider } = spawnRider('GIANT');
-      const arena = createArena('GIANT');
-      const start = rider.forward.clone();
-      const up = rider.up.toArray();
-      const hazards = new Map(
-        kind ? [[1, { id: 1, kind, slot: 1, planet: 0, up, along: up, from: 0, until: 9 }]] : [],
-      );
-      for (let i = 0; i < 10; i++) {
-        stepRider(rider, { ...NEUTRAL_INPUT, steer: 1 }, TICK, {
-          arena,
-          fighter: strider,
-          fuelRule: 'RECHARGE',
-          ground: { hazards, clock: 1 },
-        });
-      }
-      return start.angleTo(rider.forward);
+      const chaos: ChaosSetup[] = kind ? [{ id: 1, kind, slot: 1, from: 0, until: 9 }] : [];
+      const world = {
+        arena: createArena('GIANT'),
+        fighter: strider,
+        fuelRule: 'RECHARGE' as const,
+        effects: effectsAt(1, chaos),
+      };
+      const side = rider.right.clone();
+      for (let i = 0; i < 10; i++) stepRider(rider, { ...NEUTRAL_INPUT, steer: 1 }, TICK, world);
+      return rider.forward.dot(side);
     };
     expect(turned('ICE')).toBeLessThan(turned(null) / 2);
-  });
-
-  it('refuses hazards right on a rider, but not on the other side', () => {
-    const match = new LocalMatch(setup(3), () => ({ sample: () => NEUTRAL_INPUT }));
-    const { up, planet } = match.entrants[0].state;
-    for (const kind of HAZARD_KINDS) {
-      expect(match.hazardProblem(kind, planet, up)).not.toBeNull();
-    }
-    const free = new Vector3(1, 2, 3).normalize();
-    const away = [free, free.clone().negate(), new Vector3(0, 1, 0), new Vector3(0, -1, 0)];
-    expect(away.some((spot) => match.hazardProblem('SPIKE', planet, spot) === null)).toBe(true);
-  });
-
-  it('gives only those who are out one hazard every ten seconds', () => {
-    const { match } = haunted();
-    const far = match.entrants[0].state.up.clone().negate();
-    match.placeHazard(0, 'ICE', 0, far);
-    expect(match.hazards.size).toBe(0);
-    match.placeHazard(2, 'ICE', 0, far);
-    match.placeHazard(2, 'ICE', 0, far);
-    expect(match.hazards.size).toBe(1);
-    expect(match.canPlaceHazard(2)).toBe(false);
-    expect(match.charge(2)).toBeCloseTo(0);
-    // The round may end before that, so only move the clock.
-    match.clock += HAZARD_CHARGE_SECONDS;
-    expect(match.canPlaceHazard(2)).toBe(true);
-    expect(HAZARD_KINDS).toHaveLength(6);
+    expect(turned('FLIP')).toBeCloseTo(-turned(null));
+    expect(unleash('RUSH').match.effects.pace).toBeGreaterThan(1);
+    const { match, ghost } = haunted();
+    play(match, 0.2);
+    expect(ghost.state.vel.length()).toBeCloseTo(ghost.fighter.runSpeed * GHOST_PACE);
   });
 });

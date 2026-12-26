@@ -1,5 +1,5 @@
-import { Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GHOST_CHARGE_SECONDS } from '../src/config/ghosts';
 import { ITEM_HEIGHT } from '../src/config/powerUps';
 import { TICK } from '../src/config/tuning';
 import { Lobby } from '../src/lobby/lobby';
@@ -8,6 +8,7 @@ import { HostSession } from '../src/net/hostSession';
 import { JoinError, type Link } from '../src/net/link';
 import { decodeGuestMessage, decodeHostMessage } from '../src/net/protocol';
 import type { RemoteMatch } from '../src/net/remoteMatch';
+import { PATHS } from '../src/sim/entrant';
 import { LocalMatch, type Controller } from '../src/sim/localMatch';
 import type { MatchEvent } from '../src/sim/match';
 import { NEUTRAL_INPUT, type RiderInput } from '../src/sim/rider';
@@ -177,6 +178,7 @@ describe('LAN match', () => {
     return () => {
       frame++;
       world.guestInput = {
+        ...NEUTRAL_INPUT,
         steer: Math.sin(frame / 25),
         jumpPressed: frame % 80 === 0,
         jumpHeld: frame % 80 < 10,
@@ -242,6 +244,8 @@ describe('LAN match', () => {
     const winner = world.hostMatch?.survivors.map((e) => e.slot);
     expect(world.guestMatch?.survivors.map((e) => e.slot)).toEqual(winner);
     expect(world.guestEvents.map((e) => e.kind)).toContain('finish');
+    expect(world.hostMatch?.awards.length).toBeGreaterThan(0);
+    expect(world.guestMatch?.awards).toEqual(world.hostMatch?.awards);
   });
 
   it('shows power-ups to guests, and their effect on the guest', async () => {
@@ -262,30 +266,52 @@ describe('LAN match', () => {
     expect([...(world.guestMatch?.items.keys() ?? [])]).toEqual([...match.items.keys()]);
   });
 
-  it('lets a guest who is out change the ground, but not before', async () => {
+  /** A round of three that goes on without the guest, who is out and may choose. */
+  async function guestIsOut() {
     const world = new World(40);
-    world.hostLobby.arena = 'BINARY';
+    world.hostLobby.arena = 'CLUSTER';
     world.hostLobby.rules.ownTrail = 'SAFE';
-    // Three riders, so that the round goes on without the guest.
     world.hostLobby.slots[2].role = 'AI';
     await world.run(1);
     const match = world.start();
     await world.run(3);
-    const place = () => {
-      world.guestMatch?.placeHazard(1, 'ICE', 1, new Vector3(0, 1, 0));
-    };
-    place();
-    await world.run(0.3);
-    expect(match.hazards.size).toBe(0);
-    for (const one of [match, world.guestMatch]) {
-      const guest = one?.entrant(1);
-      if (guest) guest.alive = false;
-    }
-    place();
+    const guest = match.entrants[1];
+    guest.crash(match.clock);
+    match.onEvent({ kind: 'crash', slot: 1, by: null, text: 'Out' });
+    guest.since -= GHOST_CHARGE_SECONDS;
     await world.run(0.5);
-    expect(match.hazards.size).toBe(1);
-    expect(world.guestMatch?.hazards).toEqual(match.hazards);
-    expect(world.guestMatch?.canPlaceHazard(1)).toBe(false);
+    const mine = world.guestMatch?.entrant(1);
+    if (!mine) throw new Error('The guest has no rider');
+    expect(guest.power).not.toBeNull();
+    expect(mine).toMatchObject({ alive: false, ghost: false, power: guest.power });
+    const press = async (input: Partial<RiderInput>) => {
+      world.guestInput = { ...NEUTRAL_INPUT, ...input };
+      await world.run(0.05);
+      world.guestInput = NEUTRAL_INPUT;
+      await world.run(0.4);
+    };
+    return { world, match, guest, mine, press };
+  }
+
+  it('lets a guest who is out ride as a ghost', async () => {
+    const { world, guest, mine, press } = await guestIsOut();
+    await press({ jumpPressed: true });
+    expect(guest.ghost).toBe(true);
+    expect(mine).toMatchObject({ alive: false, ghost: true, power: null });
+    const start = mine.pose.pos.clone();
+    await world.run(1);
+    expect(mine.pose.pos.distanceTo(start)).toBeGreaterThan(5);
+    expect(mine.state.pos.distanceTo(guest.state.pos)).toBeLessThan(6);
+    await world.run(2);
+    expect(mine.paths[PATHS.GHOST].points.length).toBeGreaterThan(0);
+  });
+
+  it('lets a guest who is out use a power instead', async () => {
+    const { world, match, mine, press } = await guestIsOut();
+    await press({ powerPressed: true });
+    expect(match.chaos.size).toBe(1);
+    expect(world.guestMatch?.chaos).toEqual(match.chaos);
+    expect(mine).toMatchObject({ ghost: false, spent: true, power: null });
   });
 
   it('lets a guest return to a running round with all trails', async () => {

@@ -20,11 +20,17 @@ export const DEFAULT_RULES: Readonly<Rules> = {
   target: 25,
 };
 
+/** For whoever leads the match, and for whoever is last. */
+export const HATS = ['CROWN', 'CONE'] as const;
+export type Hat = (typeof HATS)[number];
+
 export interface EntrantSetup {
   slot: number;
   name: string;
   /** Index into FIGHTERS. */
   fighter: number;
+  /** Only for show. */
+  hat: Hat | null;
 }
 
 /** Everything needed to start the same round on any device. */

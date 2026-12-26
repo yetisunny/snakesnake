@@ -34,6 +34,7 @@ export class Pad {
   private pressed = new Set<PadButton>();
   /** Remembered until the simulation has used it, as a frame may have no tick at all. */
   private jump = false;
+  private power = false;
 
   constructor(readonly index: number) {}
 
@@ -63,6 +64,12 @@ export class Pad {
     return jump;
   }
 
+  takePower(): boolean {
+    const { power } = this;
+    this.power = false;
+    return power;
+  }
+
   read({ axes, buttons }: Gamepad): void {
     const [x = 0, y = 0, lookX = 0, lookY = 0] = axes;
     Object.assign(this.stick, withoutDeadZone(x, y));
@@ -75,6 +82,7 @@ export class Pad {
     this.pressed = new Set([...held].filter((name) => !this.held.has(name)));
     this.held = held;
     if (this.pressed.has('a')) this.jump = true;
+    if (this.pressed.has('y')) this.power = true;
   }
 
   rumble(strength: number, milliseconds: number): void {
@@ -127,7 +135,10 @@ export class Gamepads {
 
   /** Forgets presses from before a round started. */
   clearPresses(): void {
-    for (const pad of this.seats) pad?.takeJump();
+    for (const pad of this.seats) {
+      pad?.takeJump();
+      pad?.takePower();
+    }
   }
 
   private seat({ index }: Gamepad): Pad | null {

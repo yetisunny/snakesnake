@@ -2,6 +2,7 @@ import type { ArenaKey } from '../config/arenas';
 import { FIGHTERS } from '../config/fighters';
 import { MAX_PLAYERS } from '../config/players';
 import { DEFAULT_RULES, type EntrantSetup, type RoundSetup, type Rules } from '../sim/rules';
+import { hats } from './scores';
 
 export type PlayMode = 'SOLO' | 'LOCAL' | 'LAN';
 
@@ -170,9 +171,11 @@ export class Lobby {
   }
 
   roundSetup(round: number): RoundSetup {
-    const entrants: EntrantSetup[] = [];
-    this.slots.forEach((slot, i) => {
-      if (isPlaying(slot)) entrants.push({ slot: i, name: slot.name, fighter: slot.fighter });
+    const playing = this.slots.flatMap((slot, i) => (isPlaying(slot) ? [i] : []));
+    const hatOf = hats(this.slots, playing);
+    const entrants = playing.map((slot): EntrantSetup => {
+      const { name, fighter } = this.slots[slot];
+      return { slot, name, fighter, hat: hatOf.get(slot) ?? null };
     });
     return { round, arena: this.arena, rules: { ...this.rules }, entrants };
   }

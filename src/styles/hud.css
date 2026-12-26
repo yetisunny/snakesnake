@@ -82,7 +82,7 @@
 }
 
 .hud-pill-name {
-  max-width: 68px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--text);
@@ -253,7 +253,7 @@
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
 }
 
-/* Callout Toast & Spectator Banner */
+/* Callout Toast */
 #callout-toast {
   position: fixed;
   top: 78px;
@@ -278,45 +278,6 @@
 #callout-toast.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
-}
-
-#spectator-bar {
-  position: fixed;
-  bottom: max(48px, calc(var(--sab) + 20px));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 14;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: var(--surface-strong);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--border-strong);
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--text-2);
-  display: none;
-  align-items: center;
-  gap: 10px;
-  box-shadow: var(--shadow-panel);
-}
-
-#spectator-bar.show {
-  display: inline-flex;
-}
-
-.spec-action-btn {
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(56, 189, 248, 0.36);
-  background: var(--accent-soft);
-  color: var(--text);
-  font-size: 0.72rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-.spec-action-btn:active {
-  background: rgba(56, 189, 248, 0.3);
 }
 
 #bottom-hint {

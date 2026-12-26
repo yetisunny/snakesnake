@@ -38,3 +38,7 @@ export function onClick(id: string, handler: () => void): void {
 export function setText(element: HTMLElement, text: string): void {
   if (element.textContent !== text) element.textContent = text;
 }
+
+export function cssColor(hex: number): string {
+  return `#${hex.toString(16).padStart(6, '0')}`;
+}

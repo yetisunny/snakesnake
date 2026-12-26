@@ -25,11 +25,12 @@ const HIT_SQ = TRAIL_HIT_DISTANCE ** 2;
 export function touchTrail(
   rider: RiderState,
   trail: TrailPath,
-  isOwn: boolean,
+  /** Whether the rider is making this trail now, so that its newest part is right behind them. */
+  isGrowing: boolean,
   arena: Arena,
 ): TrailContact {
   const { points } = trail;
-  const segments = points.length - 1 - (isOwn ? OWN_TRAIL_SKIP : 0);
+  const segments = points.length - 1 - (isGrowing ? OWN_TRAIL_SKIP : 0);
   const planet = arena.planets[rider.planet];
   feet.copy(rider.pos).addScaledVector(rider.up, BODY_LOW);
   head.copy(rider.pos).addScaledVector(rider.up, BODY_HIGH);

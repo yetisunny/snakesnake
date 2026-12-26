@@ -1,12 +1,5 @@
 import { Vector3 } from 'three';
-import { FIGHTERS, type Fighter } from '../config/fighters';
-import {
-  HAZARD_CHARGE_SECONDS,
-  HAZARD_RIDER_GAP,
-  HAZARD_WARNING_SECONDS,
-  MAX_HAZARDS,
-  type HazardKind,
-} from '../config/hazards';
+import { GHOST_TRAIL_SECONDS, type ChaosKind } from '../config/ghosts';
 import type { PowerUp } from '../config/powerUps';
 import {
   COUNT_FROM,
@@ -14,14 +7,15 @@ import {
   COUNT_SECONDS,
   HIT_STOP_SECONDS,
   SLOW_MOTION_SECONDS,
-  TRAIL_HEIGHT,
+  TRAIL_FADE_SECONDS,
 } from '../config/tuning';
 import { createArena, spawnPoints, type Arena } from './arena';
-import { distanceToHazard, type HazardSetup, type HazardShape } from './hazards';
-import { safeNormalize } from './math';
-import { RiderState, type RiderWorld } from './rider';
-import type { EntrantSetup, RoundSetup } from './rules';
-import { TrailPath } from './trail';
+import { effectsAt, GHOST_EFFECTS, pulsesOf, type ChaosSetup, type Effects } from './chaos';
+import { Entrant, PATHS } from './entrant';
+import type { HazardSetup } from './hazards';
+import type { RiderWorld } from './rider';
+import type { Award } from './roundStats';
+import type { RoundSetup } from './rules';
 
 export type MatchPhase = 'COUNTDOWN' | 'PLAYING' | 'HIT_STOP' | 'SLOW_MOTION' | 'OVER';
 
@@ -41,42 +35,26 @@ export type MatchEvent =
   | { kind: 'jump'; slot: number }
   | { kind: 'land'; slot: number }
   | { kind: 'capture'; slot: number }
-  | { kind: 'callout'; slot: number; text: string; under: boolean }
+  | { kind: 'callout'; slot: number; text: string; pass: 'under' | 'over' | null }
   | { kind: 'spawn'; item: ItemSetup }
   | { kind: 'pickup'; slot: number; id: number; power: PowerUp }
   | { kind: 'hazard'; hazard: HazardSetup }
-  /** The warning of a hazard is over. Every device notices this by itself. */
+  /** A hazard starts to work. Every device notices this and the next one by itself. */
   | { kind: 'erupt'; hazard: HazardSetup }
+  /** A chaos starts, or the ground jumps again during a quake. */
+  | { kind: 'pulse'; chaos: ChaosSetup }
+  /** Someone who is out may choose: become a ghost, or do this to everyone. */
+  | { kind: 'offer'; slot: number; power: ChaosKind }
+  | { kind: 'ghost'; slot: number }
+  /** A ghost went through a trail, which slows it down. */
+  | { kind: 'snag'; slot: number }
+  | { kind: 'revive'; slot: number }
+  | { kind: 'chaos'; chaos: ChaosSetup }
   | { kind: 'crash'; slot: number; by: number | null; text: string }
-  | { kind: 'finish'; winner: number | null; text: string }
+  | { kind: 'finish'; winner: number | null; text: string; awards: Award[] }
   | { kind: 'over' };
 
-/** One rider taking part in a round. */
-export class Entrant {
-  readonly slot: number;
-  readonly name: string;
-  readonly fighter: Fighter;
-  readonly state = new RiderState();
-  readonly trail = new TrailPath();
-  alive = true;
-  /** Where to draw the rider in this frame. It lies between two ticks, so motion looks smooth. */
-  readonly pose = { pos: new Vector3(), up: new Vector3(), forward: new Vector3() };
-
-  constructor(setup: EntrantSetup) {
-    this.slot = setup.slot;
-    this.name = setup.name;
-    this.fighter = FIGHTERS[setup.fighter % FIGHTERS.length];
-  }
-
-  /** The point on the rider's back where the trail comes out. */
-  trailAnchor(target: Vector3): Vector3 {
-    return target.copy(this.state.pos).addScaledVector(this.state.up, TRAIL_HEIGHT);
-  }
-}
-
 const anchor = new Vector3();
-const spot = new Vector3();
-const along = new Vector3();
 
 /**
  * A round in progress. `LocalMatch` runs the rules; `RemoteMatch` follows a host over the network.
@@ -87,10 +65,12 @@ export abstract class Match {
   readonly entrants: readonly Entrant[];
   /** Power-ups waiting to be picked up, by id. */
   readonly items = new Map<number, ItemSetup>();
-  /** What spectators have done to the ground, by id. */
+  /** Silly prizes, known once the round is decided. */
+  awards: readonly Award[] = [];
+  /** What ghosts have done to everyone, by id. */
+  readonly chaos = new Map<number, ChaosSetup>();
+  /** Dangers on the ground, by id. */
   readonly hazards = new Map<number, HazardSetup>();
-  /** Match clock at which each spectator may do something again. */
-  private readonly chargedAt = new Map<number, number>();
   phase: MatchPhase = 'COUNTDOWN';
   /** Seconds since the round started. Stops during a pause. */
   clock = 0;
@@ -119,6 +99,11 @@ export abstract class Match {
     return this.entrants.filter((e) => e.alive);
   }
 
+  /** How moving differs from normal now, for everyone who is alive. */
+  get effects(): Effects {
+    return effectsAt(this.clock, this.chaos.values());
+  }
+
   /** Moves the round forward by `dt` seconds of real time. */
   advance(dt: number): void {
     switch (this.phase) {
@@ -128,7 +113,7 @@ export abstract class Match {
         else this.countTo(Math.ceil(this.timer / COUNT_SECONDS));
         break;
       case 'PLAYING':
-        this.advanceHazards(dt);
+        this.advanceChaos(dt);
         this.play(dt);
         for (const { id, until } of this.items.values()) {
           if (until <= this.clock) this.items.delete(id);
@@ -165,82 +150,95 @@ export abstract class Match {
     this.onEvent({ kind: 'go' });
   }
 
-  protected finish(winner: number | null, text: string): void {
+  protected finish(winner: number | null, text: string, awards: Award[]): void {
+    this.awards = awards;
     this.phase = 'HIT_STOP';
     this.timer = HIT_STOP_SECONDS;
-    this.onEvent({ kind: 'finish', winner, text });
+    this.onEvent({ kind: 'finish', winner, text, awards });
   }
 
-  /** From 0 to 1, which means that this spectator can place a hazard. */
-  charge(slot: number): number {
-    const wait = (this.chargedAt.get(slot) ?? 0) - this.clock;
-    return Math.min(1, 1 - wait / HAZARD_CHARGE_SECONDS);
-  }
-
-  canPlaceHazard(slot: number): boolean {
-    return (
-      this.phase === 'PLAYING' &&
-      this.entrant(slot)?.alive === false &&
-      this.charge(slot) >= 1 &&
-      this.hazards.size < MAX_HAZARDS
-    );
-  }
-
-  /** A crack runs across the path of whoever is nearest; for the rest the direction is no matter. */
-  hazardShape(kind: HazardKind, planet: number, up: Vector3): HazardShape {
-    const { center, radius } = this.arena.planets[planet];
-    spot.copy(center).addScaledVector(up, radius);
-    let best = Infinity;
-    along.set(0, 0, 0);
-    for (const { state } of this.survivors) {
-      const distance = state.pos.distanceTo(spot);
-      if (distance >= best) continue;
-      best = distance;
-      along.crossVectors(state.forward, up);
-      if (along.lengthSq() < 0.01) along.crossVectors(state.right, up);
-    }
-    return { kind, planet, up: up.toArray(), along: safeNormalize(along).toArray() };
-  }
-
-  /** Why a hazard can't be here, for the person who is aiming, or null if it can. */
-  hazardProblem(kind: HazardKind, planet: number, up: Vector3): string | null {
-    const shape = this.hazardShape(kind, planet, up);
-    const { radius } = this.arena.planets[planet];
-    const tooClose = this.survivors.some(
-      ({ state }) =>
-        state.planet === planet && distanceToHazard(shape, state.up, radius) < HAZARD_RIDER_GAP,
-    );
-    return tooClose ? 'Too close to a player' : null;
-  }
-
-  /** Asks for a hazard around the point of a planet's surface in the direction `up`. */
-  abstract placeHazard(slot: number, kind: HazardKind, planet: number, up: Vector3): void;
-
-  /** Runs when the warning of a hazard ends. */
+  /** Moves the riders that a hazard hits when it starts. */
   protected abstract onErupt(hazard: HazardSetup): void;
+  /** Moves the riders when a chaos starts, or when the ground jumps. */
+  protected abstract onPulse(chaos: ChaosSetup): void;
 
-  private advanceHazards(dt: number): void {
+  private advanceChaos(dt: number): void {
     const before = this.clock;
     this.clock += dt;
+    const isNow = (time: number) => time > before && time <= this.clock;
     for (const hazard of this.hazards.values()) {
       if (hazard.until <= this.clock) this.hazards.delete(hazard.id);
-      if (hazard.from <= before || hazard.from > this.clock) continue;
+      if (!isNow(hazard.from)) continue;
       this.onErupt(hazard);
       this.onEvent({ kind: 'erupt', hazard });
+    }
+    for (const chaos of this.chaos.values()) {
+      if (chaos.until <= this.clock) this.chaos.delete(chaos.id);
+      for (const time of pulsesOf(chaos)) {
+        if (!isNow(time)) continue;
+        this.onPulse(chaos);
+        this.onEvent({ kind: 'pulse', chaos });
+      }
     }
   }
 
   /** The part of an event that host and guests carry out alike. */
   protected applyEvent(event: MatchEvent): void {
-    if (event.kind === 'hazard') {
-      const { hazard } = event;
-      if (!this.arena.planets.at(hazard.planet)) return;
-      this.hazards.set(hazard.id, hazard);
-      const placed = hazard.from - HAZARD_WARNING_SECONDS;
-      this.chargedAt.set(hazard.slot, placed + HAZARD_CHARGE_SECONDS);
+    switch (event.kind) {
+      case 'spawn':
+        this.items.set(event.item.id, event.item);
+        break;
+      case 'pickup':
+        this.items.delete(event.id);
+        break;
+      case 'hazard':
+        // Someone else's page could name a planet that isn't there.
+        if (this.arena.planets.at(event.hazard.planet)) {
+          this.hazards.set(event.hazard.id, event.hazard);
+        }
+        break;
+      case 'chaos':
+        this.chaos.set(event.chaos.id, event.chaos);
+        this.entrant(event.chaos.slot)?.spend();
+        break;
+      case 'offer': {
+        const entrant = this.entrant(event.slot);
+        if (entrant) entrant.power = event.power;
+        break;
+      }
+      case 'crash':
+        this.entrant(event.slot)?.crash(this.clock);
+        break;
+      case 'ghost':
+        this.entrant(event.slot)?.haunt(this.clock);
+        break;
+      case 'revive':
+        this.entrant(event.slot)?.revive(this.clock);
+        break;
+      case 'count':
+      case 'go':
+      case 'jump':
+      case 'land':
+      case 'capture':
+      case 'callout':
+      case 'snag':
+      case 'erupt':
+      case 'pulse':
+      case 'finish':
+      case 'over':
+        break;
     }
-    if (event.kind === 'spawn') this.items.set(event.item.id, event.item);
-    if (event.kind === 'pickup') this.items.delete(event.id);
+  }
+
+  /** Lets trails fade that don't last. */
+  protected pruneTrails(): void {
+    const fading = this.setup.rules.trails === 'FADING';
+    for (const { paths } of this.entrants) {
+      paths[PATHS.GHOST].prune(this.clock - GHOST_TRAIL_SECONDS);
+      if (!fading) continue;
+      paths[PATHS.FIRST].prune(this.clock - TRAIL_FADE_SECONDS);
+      paths[PATHS.LATER].prune(this.clock - TRAIL_FADE_SECONDS);
+    }
   }
 
   protected startTrails(): void {
@@ -255,7 +253,7 @@ export abstract class Match {
       arena: this.arena,
       fighter: entrant.fighter,
       fuelRule: this.setup.rules.fuel,
-      ground: this,
+      effects: entrant.ghost ? GHOST_EFFECTS : this.effects,
     };
   }
 

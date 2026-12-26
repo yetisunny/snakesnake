@@ -68,6 +68,11 @@ export class TrailPath {
     if (expired > 0) this.points.splice(0, expired);
   }
 
+  /** Forgets all points, but goes on numbering where it was. */
+  clear(): void {
+    this.points.length = 0;
+  }
+
   private push(
     pos: Vector3,
     up: Vector3,

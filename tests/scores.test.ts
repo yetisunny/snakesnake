@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Lobby } from '../src/lobby/lobby';
-import { champion, scoreEvent, standings, startRoundScores } from '../src/lobby/scores';
+import { champion, hats, scoreEvent, standings, startRoundScores } from '../src/lobby/scores';
 import type { MatchEvent } from '../src/sim/match';
 
 const crash = (slot: number, by: number | null = null): MatchEvent => ({
@@ -9,9 +9,30 @@ const crash = (slot: number, by: number | null = null): MatchEvent => ({
   by,
   text: '',
 });
-const finish = (winner: number | null): MatchEvent => ({ kind: 'finish', winner, text: '' });
+const finish = (winner: number | null): MatchEvent => ({
+  kind: 'finish',
+  winner,
+  text: '',
+  awards: [],
+});
 
 describe('scores', () => {
+  it('crowns the leaders and gives the last one a cone, but only once they differ', () => {
+    const { slots } = new Lobby();
+    expect(hats(slots, [0, 1, 2]).size).toBe(0);
+    Object.assign(slots[0], { points: 6 });
+    Object.assign(slots[1], { points: 6 });
+    Object.assign(slots[2], { points: 1 });
+    expect([...hats(slots, [0, 1, 2])].sort()).toEqual([
+      [0, 'CROWN'],
+      [1, 'CROWN'],
+      [2, 'CONE'],
+    ]);
+    // Two share the last place.
+    Object.assign(slots[3], { points: 1 });
+    expect([...hats(slots, [0, 2, 3])]).toEqual([[0, 'CROWN']]);
+  });
+
   it('rewards outliving rivals, KOs and the win', () => {
     const { slots } = new Lobby();
     scoreEvent(slots, crash(2, 1), [0, 1]);

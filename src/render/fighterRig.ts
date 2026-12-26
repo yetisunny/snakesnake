@@ -1,6 +1,7 @@
 import {
   BoxGeometry,
   ConeGeometry,
+  CustomBlending,
   CylinderGeometry,
   Group,
   IcosahedronGeometry,
@@ -14,6 +15,7 @@ import {
 } from 'three';
 import type { FighterId } from '../config/fighters';
 import { LOW_FUEL } from '../config/tuning';
+import { HEAD_TOPS } from './hats';
 
 type Triple = readonly [number, number, number];
 const NO_TURN: Triple = [0, 0, 0];
@@ -185,6 +187,8 @@ export interface FighterRig {
   /** Holds the body, so it can lean and squash without moving the rider. */
   body: Group;
   head: Group;
+  /** On top of the head. */
+  hatStand: Group;
   /** Visors, which can blink. */
   eyes: Mesh[];
   legs: Pair<Limb>;
@@ -192,6 +196,8 @@ export interface FighterRig {
   flames: Mesh[];
   /** Fills the tank on the back up to this percentage. */
   setFuel: (percent: number) => void;
+  /** 1 is solid. */
+  setOpacity: (opacity: number) => void;
   dispose: () => void;
 }
 
@@ -210,6 +216,9 @@ export function buildFighterRig(id: FighterId, color: number): FighterRig {
   };
   const fire = new MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.92 });
   const fuelPaint = new MeshBasicMaterial({ color: FUEL_COLOR });
+  const materials: Material[] = [...Object.values(paints), fire, fuelPaint];
+  // Looks like normal blending, but with that, three.js would need new shaders for a ghost.
+  for (const material of materials) material.blending = CustomBlending;
   const { parts, legs, arms, pack } = BLUEPRINTS[id];
   const root = new Group();
   const body = new Group();
@@ -217,6 +226,10 @@ export function buildFighterRig(id: FighterId, color: number): FighterRig {
   head.position.y = NECK;
   const eyes: Mesh[] = [];
   body.add(head);
+  const hatStand = new Group();
+  const [top, behind] = HEAD_TOPS[id];
+  hatStand.position.set(0, top - NECK, behind);
+  head.add(hatStand);
   root.add(body);
 
   for (const {
@@ -292,6 +305,7 @@ export function buildFighterRig(id: FighterId, color: number): FighterRig {
     root,
     body,
     head,
+    hatStand,
     eyes,
     legs: addLimbs(legs, 'foot'),
     arms: addLimbs(arms, 'hand'),
@@ -301,8 +315,14 @@ export function buildFighterRig(id: FighterId, color: number): FighterRig {
       fuel.scale.y = Math.max(0.01, percent / 100);
       fuelPaint.color.setHex(percent <= LOW_FUEL ? LOW_FUEL_COLOR : FUEL_COLOR);
     },
+    setOpacity: (opacity) => {
+      for (const material of materials) {
+        material.opacity = opacity;
+        material.transparent = opacity < 1;
+      }
+    },
     dispose: () => {
-      for (const item of [...Object.values(paints), fire, fuelPaint, ...limbShapes]) item.dispose();
+      for (const item of [...materials, ...limbShapes]) item.dispose();
     },
   };
 }

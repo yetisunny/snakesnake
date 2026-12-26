@@ -23,6 +23,10 @@ const CRATER_DEPTH = 0.985;
 const ATMOSPHERE_HEIGHT = 3.2;
 
 type Overlay = Mesh<BufferGeometry, Material>;
+type Grid = Mesh<BufferGeometry, MeshBasicMaterial>;
+
+const GRID_OPACITY = 0.2;
+const tinted = new Color();
 
 /** Lets trails and riders on the far side shine through a little. */
 const GLASS = { transparent: true, opacity: 0.84 };
@@ -44,6 +48,7 @@ export class ArenaView {
   /** Atmosphere and gravity shells, which low quality leaves out. */
   private readonly shells: Overlay[] = [];
   private readonly surfaces: Mesh[] = [];
+  private readonly grids: { grid: Grid; normal: Color }[] = [];
   /** Everything with a material of its own, to clean up afterwards. */
   private readonly overlays: Overlay[] = [];
 
@@ -54,6 +59,7 @@ export class ArenaView {
       group.position.set(...planet.center);
       const surface = createSurface(planet);
       const grid = createGrid(surface, planet);
+      this.grids.push({ grid, normal: new Color(...planet.atmosphere) });
       const shells = [createAtmosphere(planet)];
       if (planets.length > 1) shells.push(createGravityShell(planet));
       group.add(surface, grid, ...shells);
@@ -68,6 +74,16 @@ export class ArenaView {
   setQuality(quality: Quality): void {
     for (const shell of this.shells) shell.visible = quality === 'HIGH';
     for (const surface of this.surfaces) surface.material = SURFACES[quality];
+  }
+
+  /** Lights up the lines on the ground in this colour, or puts them back to normal. */
+  tint(color: number | null, strength = 1): void {
+    for (const { grid, normal } of this.grids) {
+      const { material } = grid;
+      material.color.copy(normal);
+      if (color !== null) material.color.lerp(tinted.setHex(color), strength);
+      material.opacity = GRID_OPACITY + (color === null ? 0 : 0.6 * strength);
+    }
   }
 
   dispose(): void {
@@ -130,14 +146,14 @@ export function createSurface(planet: PlanetConfig): Mesh {
 }
 
 /** Neon lines along the edges of the surface, in the colour of the planet's sky. */
-function createGrid(surface: Mesh, { atmosphere }: PlanetConfig): Overlay {
+function createGrid(surface: Mesh, { atmosphere }: PlanetConfig): Grid {
   const grid = new Mesh(
     surface.geometry,
     new MeshBasicMaterial({
       color: new Color(...atmosphere),
       wireframe: true,
       transparent: true,
-      opacity: 0.2,
+      opacity: GRID_OPACITY,
     }),
   );
   grid.scale.setScalar(1.0015);

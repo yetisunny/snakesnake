@@ -41,6 +41,7 @@ export class TouchControls {
   jetHeld = false;
   private active = false;
   private jumpPressed = false;
+  private powerPressed = false;
   private gestureSteer = 0;
   private stickSteer = 0;
   /** The thumb on the joystick. The joystick is centred on `x` while it is held. */
@@ -90,6 +91,21 @@ export class TouchControls {
   takeJump(): boolean {
     const pressed = this.jumpPressed;
     this.jumpPressed = false;
+    return pressed;
+  }
+
+  /** For the two buttons of someone who is out, which also work with a mouse. */
+  pressGhost(): void {
+    this.jumpPressed = true;
+  }
+
+  pressPower(): void {
+    this.powerPressed = true;
+  }
+
+  takePower(): boolean {
+    const pressed = this.powerPressed;
+    this.powerPressed = false;
     return pressed;
   }
 

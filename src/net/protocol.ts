@@ -1,13 +1,18 @@
 import { isArenaKey } from '../config/arenas';
 import { FIGHTERS } from '../config/fighters';
-import { HAZARD_KINDS, MAX_HAZARDS, type HazardKind } from '../config/hazards';
+import { AWARD_KINDS, MAX_AWARDS } from '../config/awards';
+import { CHAOS_KINDS } from '../config/ghosts';
+import { HAZARD_KINDS, MAX_HAZARDS } from '../config/hazards';
 import { MAX_PLAYERS } from '../config/players';
 import { MAX_ITEMS } from '../config/powerUps';
 import type { LobbySnapshot, Slot } from '../lobby/lobby';
+import type { ChaosSetup } from '../sim/chaos';
+import { PATH_COUNT, type EntrantStatus } from '../sim/entrant';
 import type { HazardSetup } from '../sim/hazards';
+import type { Award } from '../sim/roundStats';
 import type { ItemSetup, MatchEvent } from '../sim/match';
 import type { RiderInput, RiderState } from '../sim/rider';
-import { TARGETS, type EntrantSetup, type RoundSetup, type Rules } from '../sim/rules';
+import { HATS, TARGETS, type EntrantSetup, type RoundSetup, type Rules } from '../sim/rules';
 import type { TrailPoint } from '../sim/trail';
 import {
   isBoolean,
@@ -26,13 +31,13 @@ import {
  * Raise this whenever a message or the movement of riders changes, so that old and new pages don't
  * try to play together.
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 export type RejectReason = 'full' | 'version' | 'kicked' | 'closed' | 'replaced';
 
 /** Events a host passes on. Each device runs the countdown and such by itself. */
 export type SharedEvent = Exclude<MatchEvent, { kind: (typeof OWN_EVENTS)[number] }>;
-const OWN_EVENTS = ['count', 'go', 'erupt', 'over'] as const;
+const OWN_EVENTS = ['count', 'go', 'erupt', 'pulse', 'over'] as const;
 
 export function isShared(event: MatchEvent): event is SharedEvent {
   return !OWN_EVENTS.some((kind) => kind === event.kind);
@@ -44,16 +49,17 @@ export interface Snapshot {
   time: number;
   /** For each slot, the last input the host has used. */
   acks: number[];
-  /** One entry per rider still in the round; see `packRider`. */
+  /** One entry per rider, alive or a ghost; see `packRider`. */
   riders: number[][];
 }
 
 /** Sent to someone who joins a round that is already running. */
 export interface Resume {
   clock: number;
-  alive: number[];
+  entrants: EntrantStatus[];
   items: ItemSetup[];
   hazards: HazardSetup[];
+  chaos: ChaosSetup[];
 }
 
 type Heartbeat = { t: 'ping'; at: number } | { t: 'pong'; at: number };
@@ -63,8 +69,6 @@ export type GuestMessage =
   | { t: 'profile'; name: string; fighter: number; ready: boolean }
   /** `inputs` holds the newest inputs, packed; `seq` numbers the last of them. */
   | { t: 'input'; round: number; seq: number; inputs: number[] }
-  /** Sent by someone who is out. `up` points from the planet's centre to the chosen spot. */
-  | { t: 'hazard'; round: number; kind: HazardKind; planet: number; up: HazardSetup['up'] }
   | { t: 'bye' }
   | Heartbeat;
 
@@ -81,9 +85,10 @@ export type HostMessage =
   | Heartbeat;
 
 /** Numbers in a packed rider before the capture cooldowns, of which there is one per planet. */
-const RIDER_FIELDS = 20;
+const RIDER_FIELDS = 21;
 
 const isSlot = isIndex(MAX_PLAYERS);
+const isTrailPath = isIndex(PATH_COUNT);
 const isFighter = isIndex(FIGHTERS.length);
 
 const isRules = isObject<Rules>({
@@ -99,19 +104,36 @@ const isPowerUp = isOneOf('BOOST');
 const isTriple = (v: unknown): v is [number, number, number] =>
   isListOf(isNumber, 3)(v) && v.length === 3;
 
-const isHazardKind = isOneOf(...HAZARD_KINDS);
+const isChaosKind = isOneOf(...CHAOS_KINDS);
 /** More planets than any arena has. */
 const isPlanet = isIndex(16);
 
 const isHazard = isObject<HazardSetup>({
   id: isNumber,
-  kind: isHazardKind,
+  kind: isOneOf(...HAZARD_KINDS),
   slot: isSlot,
   planet: isPlanet,
   up: isTriple,
-  along: isTriple,
   from: isNumber,
   until: isNumber,
+});
+
+const isChaos = isObject<ChaosSetup>({
+  id: isNumber,
+  kind: isChaosKind,
+  slot: isSlot,
+  from: isNumber,
+  until: isNumber,
+});
+
+const isEntrantStatus = isObject<EntrantStatus>({
+  slot: isSlot,
+  alive: isBoolean,
+  ghost: isBoolean,
+  revived: isBoolean,
+  power: isNullOr(isChaosKind),
+  spent: isBoolean,
+  since: isNumber,
 });
 
 const isItem = isObject<ItemSetup>({
@@ -148,7 +170,12 @@ const isSetup = isObject<RoundSetup>({
   arena: isArenaKey,
   rules: isRules,
   entrants: isListOf(
-    isObject<EntrantSetup>({ slot: isSlot, name: isString, fighter: isFighter }),
+    isObject<EntrantSetup>({
+      slot: isSlot,
+      name: isString,
+      fighter: isFighter,
+      hat: isNullOr(isOneOf(...HATS)),
+    }),
     MAX_PLAYERS,
   ),
 });
@@ -167,19 +194,30 @@ const isSharedEvent = isTagged<'kind', SharedEvent>('kind', {
   jump: { slot: isSlot },
   land: { slot: isSlot },
   capture: { slot: isSlot },
-  callout: { slot: isSlot, text: isString, under: isBoolean },
+  callout: { slot: isSlot, text: isString, pass: isNullOr(isOneOf('under', 'over')) },
   spawn: { item: isItem },
   pickup: { slot: isSlot, id: isNumber, power: isPowerUp },
   hazard: { hazard: isHazard },
+  chaos: { chaos: isChaos },
+  offer: { slot: isSlot, power: isChaosKind },
+  ghost: { slot: isSlot },
+  snag: { slot: isSlot },
+  revive: { slot: isSlot },
   crash: { slot: isSlot, by: isNullOr(isSlot), text: isString },
-  finish: { winner: isNullOr(isSlot), text: isString },
+  finish: {
+    winner: isNullOr(isSlot),
+    text: isString,
+    awards: isListOf(
+      isObject<Award>({ kind: isOneOf(...AWARD_KINDS), slot: isSlot, value: isNumber }),
+      MAX_AWARDS,
+    ),
+  },
 });
 
 const isGuestMessage = isTagged<'t', GuestMessage>('t', {
   hello: { version: isNumber, token: isString, name: isString, fighter: isFighter },
   profile: { name: isString, fighter: isFighter, ready: isBoolean },
   input: { round: isNumber, seq: isNumber, inputs: isListOf(isNumber, 64) },
-  hazard: { round: isNumber, kind: isHazardKind, planet: isPlanet, up: isTriple },
   bye: {},
   ping: { at: isNumber },
   pong: { at: isNumber },
@@ -194,9 +232,10 @@ const isHostMessage = isTagged<'t', HostMessage>('t', {
     resume: isNullOr(
       isObject<Resume>({
         clock: isNumber,
-        alive: isListOf(isSlot, MAX_PLAYERS),
+        entrants: isListOf(isEntrantStatus, MAX_PLAYERS),
         items: isListOf(isItem, MAX_ITEMS),
         hazards: isListOf(isHazard, MAX_HAZARDS),
+        chaos: isListOf(isChaos, MAX_PLAYERS),
       }),
     ),
   },
@@ -236,7 +275,10 @@ function decode<T>(raw: string, check: Check<T>): T | null {
 export function packInputs(inputs: readonly RiderInput[]): number[] {
   return inputs.flatMap((input) => [
     round(input.steer, 2),
-    (input.jumpHeld ? 1 : 0) | (input.jetHeld ? 2 : 0) | (input.jumpPressed ? 4 : 0),
+    (input.jumpHeld ? 1 : 0) |
+      (input.jetHeld ? 2 : 0) |
+      (input.jumpPressed ? 4 : 0) |
+      (input.powerPressed ? 8 : 0),
   ]);
 }
 
@@ -249,6 +291,7 @@ export function unpackInputs(packed: readonly number[]): RiderInput[] {
       jumpHeld: (flags & 1) !== 0,
       jetHeld: (flags & 2) !== 0,
       jumpPressed: (flags & 4) !== 0,
+      powerPressed: (flags & 8) !== 0,
     });
   }
   return inputs;
@@ -269,6 +312,7 @@ export function packRider(slot: number, rider: RiderState): number[] {
     round(rider.airTime, 3),
     round(rider.groundTime, 3),
     round(rider.boost, 2),
+    round(rider.snag, 3),
     ...rider.captureCooldown.map((n) => round(n, 2)),
   ];
 }
@@ -290,19 +334,27 @@ export function unpackRider(packed: readonly number[], rider: RiderState): void 
   rider.airTime = packed[17];
   rider.groundTime = packed[18];
   rider.boost = packed[19];
+  rider.snag = packed[20];
   cooldowns.forEach((cooldown, i) => (rider.captureCooldown[i] = cooldown));
 }
 
 export interface TrailUpdate {
   slot: number;
+  /** Which trail of this entrant; see `PATHS`. */
+  path: number;
   time: number;
   pos: [number, number, number];
   altitude: number;
 }
 
-export function packTrailPoint(slot: number, { time, pos, altitude }: TrailPoint): number[] {
+/** Slot and path in one number. */
+export function trailKey(slot: number, path: number): number {
+  return slot + path * MAX_PLAYERS;
+}
+
+export function packTrailPoint(key: number, { time, pos, altitude }: TrailPoint): number[] {
   return [
-    slot,
+    key,
     round(time, 3),
     round(pos.x, 3),
     round(pos.y, 3),
@@ -314,8 +366,11 @@ export function packTrailPoint(slot: number, { time, pos, altitude }: TrailPoint
 export function unpackTrail(packed: readonly number[]): TrailUpdate[] {
   const updates: TrailUpdate[] = [];
   for (let i = 0; i + 5 < packed.length; i += 6) {
-    const [slot, time, x, y, z, altitude] = packed.slice(i, i + 6);
-    updates.push({ slot, time, pos: [x, y, z], altitude });
+    const [key, time, x, y, z, altitude] = packed.slice(i, i + 6);
+    const slot = key % MAX_PLAYERS;
+    const path = Math.floor(key / MAX_PLAYERS);
+    if (!isTrailPath(path)) continue;
+    updates.push({ slot, path, time, pos: [x, y, z], altitude });
   }
   return updates;
 }

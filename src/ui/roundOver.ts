@@ -1,3 +1,4 @@
+import { AWARDS } from '../config/awards';
 import { PLAYER_COLORS } from '../config/players';
 import type { Slot } from '../lobby/lobby';
 import { champion, POINTS, standings, type Standing } from '../lobby/scores';
@@ -77,6 +78,7 @@ export class RoundOver {
         return row;
       }),
     );
+    byId('awards').replaceChildren(...createAwards(match));
     this.confetti.replaceChildren(...(best === null ? [] : createConfetti()));
     find(this.overlay, '.round-card').classList.toggle('match-won', best !== null);
     this.overlay.classList.remove('hidden');
@@ -106,6 +108,23 @@ export class RoundOver {
     this.confetti.replaceChildren();
     this.reveal.stop();
   }
+}
+
+function createAwards(match: Match): HTMLElement[] {
+  return match.awards.map(({ kind, slot, value }, i) => {
+    const { title, detail } = AWARDS[kind];
+    const card = document.createElement('div');
+    card.className = 'award';
+    card.style.setProperty('--index', String(i));
+    card.style.setProperty('--color', PLAYER_COLORS[slot].css);
+    const parts = { b: title, span: match.entrant(slot)?.name ?? '', small: detail(value) };
+    for (const [tag, text] of Object.entries(parts)) {
+      const line = document.createElement(tag);
+      line.textContent = text;
+      card.append(line);
+    }
+    return card;
+  });
 }
 
 function createConfetti(): HTMLElement[] {

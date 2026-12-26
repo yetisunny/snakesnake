@@ -5,6 +5,7 @@ import {
   Group,
   Line,
   LineBasicMaterial,
+  MathUtils,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -13,9 +14,14 @@ import {
 } from 'three';
 import { nearestPlanet, type Arena } from '../sim/arena';
 import { easing, safeNormalize } from '../sim/math';
-import type { Entrant } from '../sim/match';
+import type { Entrant } from '../sim/entrant';
+import { CrashShow } from './crashes/show';
+import { smooth } from './crashes/timing';
+import type { Effects } from './effects';
 import { FighterAnimation } from './fighterAnimation';
 import { buildFighterRig, type FighterRig } from './fighterRig';
+import { buildGhostRig, type GhostRig } from './ghostRig';
+import { buildHat } from './hats';
 
 /** Where the camera hangs behind a rider, and how far in front of them it looks. */
 const CAMERA_HEIGHT = 9.4;
@@ -42,6 +48,20 @@ const FALLS = [
 ];
 const FALL_SECONDS = 1.3;
 const FALL_GRAVITY = 9;
+/**
+ * FILM shows what happens to the body from close by, and STILL without moving the camera.
+ * FLAT is a simple tumble, for behind a death screen.
+ */
+export type CrashStyle = 'FILM' | 'STILL' | 'FLAT';
+/** While filming, the camera starts close by, backs off, and swings around by this angle. */
+const FILM_HEIGHT = [2.2, 4.2] as const;
+const FILM_DISTANCE = [4.4, 7.4] as const;
+const FILM_TURN = 2.1;
+/** The share of a crash in which the camera gets there. */
+const FILM_ENTER = 0.35;
+
+/** While nothing can happen to someone who just came back to life. */
+const FLICKER_OPACITY = 0.42;
 const FULL_TURN = Math.PI * 2;
 
 /** Draws one rider, their shadow, and the camera that follows them. */
@@ -49,6 +69,8 @@ export class RiderView {
   readonly object = new Group();
   readonly camera = new PerspectiveCamera(62, 1, 0.1, 460);
   private readonly rig: FighterRig;
+  /** Takes the place of the body, and moves along with it. */
+  private readonly ghost: GhostRig;
   private readonly shadow = new Mesh(
     SHADOW_SHAPE,
     new MeshBasicMaterial({ color: 0x050810, transparent: true, depthWrite: false }),
@@ -59,6 +81,11 @@ export class RiderView {
   private readonly cameraTarget = new Vector3();
   private readonly animation: FighterAnimation;
   private fall: { style: (typeof FALLS)[number]; seconds: number } | null = null;
+  private readonly show: CrashShow;
+  private filming = false;
+  /** Where the camera was when the filming began. */
+  private readonly filmStart = { position: new Vector3(), target: new Vector3() };
+  private readonly focus = new Vector3();
   /** Set for the winner of a round. */
   cheering = false;
 
@@ -66,8 +93,17 @@ export class RiderView {
     private readonly entrant: Entrant,
     private readonly arena: Arena,
     color: number,
+    effects: Effects,
   ) {
     this.rig = buildFighterRig(entrant.fighter.id, color);
+    this.ghost = buildGhostRig(entrant.fighter.id, color);
+    this.ghost.object.visible = false;
+    this.rig.root.add(this.ghost.object);
+    if (entrant.hat) {
+      this.rig.hatStand.add(buildHat(entrant.hat));
+      this.ghost.hatStand.add(buildHat(entrant.hat));
+    }
+    this.show = new CrashShow(this.rig, arena, effects, color);
     this.animation = new FighterAnimation(this.rig);
     const line = new BufferGeometry().setAttribute(
       'position',
@@ -94,39 +130,81 @@ export class RiderView {
     this.animation.squash = amount;
   }
 
-  /** Sends the body tumbling off. Only for show: the rider is already out. */
-  crash(): void {
-    this.fall = { style: FALLS[Math.floor(Math.random() * FALLS.length)], seconds: 0 };
+  /** Only for show: the rider is already out. */
+  crash(style: CrashStyle): void {
+    if (style === 'FLAT') {
+      this.fall = { style: FALLS[Math.floor(Math.random() * FALLS.length)], seconds: 0 };
+    } else {
+      this.standUp();
+      this.rig.setOpacity(1);
+      this.ghost.object.visible = false;
+      this.show.start();
+      this.filming = style === 'FILM';
+      this.filmStart.position.copy(this.cameraPosition);
+      this.filmStart.target.copy(this.cameraTarget);
+      this.show.focus(this.focus);
+    }
     this.shadow.visible = false;
     this.tether.visible = false;
     for (const flame of this.rig.flames) flame.visible = false;
   }
 
-  update(dt: number, shake: number): void {
-    this.object.visible = this.entrant.alive || this.fall !== null;
-    if (this.entrant.alive) {
+  /** Puts the body back together, as a ghost or alive again. */
+  rise(): void {
+    this.fall = null;
+    this.show.stop();
+    this.rig.root.scale.setScalar(1);
+    this.bounce(1.5);
+  }
+
+  update(dt: number, shake: number, clock: number): void {
+    const { riding, ghost } = this.entrant;
+    if (riding) {
+      const flicker = this.entrant.isSafe(clock) && Math.sin(clock * 30) > 0;
+      this.rig.setOpacity(flicker ? FLICKER_OPACITY : 1);
+      this.rig.body.visible = !ghost;
+      this.ghost.object.visible = ghost;
+      if (ghost) this.ghost.update(dt, this.entrant.state.steer, this.entrant.state.snag > 0);
       this.placeRig(dt);
       this.placeShadow();
     } else if (this.fall) {
       this.placeFall(dt, this.fall);
+    } else {
+      this.show.update(dt);
     }
-    this.moveCamera(dt, shake);
+    this.object.visible = riding || this.fall !== null || this.show.playing;
+    if (this.show.playing && this.filming) this.film(dt, shake);
+    else if (riding || !this.filming) this.moveCamera(dt, shake);
+  }
+
+  /** How long a crash takes to watch. */
+  get crashSeconds(): number {
+    return this.show.duration;
   }
 
   dispose(): void {
+    this.show.stop();
     this.rig.dispose();
+    this.ghost.dispose();
     this.shadow.material.dispose();
     this.tether.geometry.dispose();
     this.tether.material.dispose();
   }
 
+  /** Puts the body where the rider is. */
+  private standUp(): void {
+    const { pos, up, forward } = this.entrant.pose;
+    const { root } = this.rig;
+    right.crossVectors(forward, up).normalize();
+    back.copy(forward).negate();
+    root.position.copy(pos);
+    root.quaternion.setFromRotationMatrix(matrix.makeBasis(right, up, back));
+  }
+
   private placeRig(dt: number): void {
-    const { pose, state, fighter } = this.entrant;
-    const { root, flames } = this.rig;
-    right.crossVectors(pose.forward, pose.up).normalize();
-    back.copy(pose.forward).negate();
-    root.position.copy(pose.pos);
-    root.quaternion.setFromRotationMatrix(matrix.makeBasis(right, pose.up, back));
+    const { state, fighter } = this.entrant;
+    const { flames } = this.rig;
+    this.standUp();
 
     this.animation.update(dt, {
       speed: fighter.runSpeed,
@@ -180,6 +258,30 @@ export class RiderView {
     ends.setXYZ(0, ground.x, ground.y, ground.z);
     ends.setXYZ(1, pose.pos.x, pose.pos.y, pose.pos.z);
     ends.needsUpdate = true;
+  }
+
+  /** Swings around the crash, and keeps looking at whatever happens to the body. */
+  private film(dt: number, shake: number): void {
+    const { pos, up, forward } = this.entrant.pose;
+    const { progress } = this.show;
+    // All of it moves along the same curve as the crash itself.
+    const way = smooth(progress);
+    const near = smooth(progress, 0, FILM_ENTER);
+    const angle = FILM_TURN * way;
+    const distance = MathUtils.lerp(...FILM_DISTANCE, way);
+    right.crossVectors(forward, up).normalize();
+    target
+      .copy(pos)
+      .addScaledVector(up, MathUtils.lerp(...FILM_HEIGHT, way))
+      .addScaledVector(forward, -Math.cos(angle) * distance)
+      .addScaledVector(right, Math.sin(angle) * distance);
+    this.cameraPosition.lerpVectors(this.filmStart.position, target, near);
+    this.focus.lerp(this.show.focus(target), easing(9, dt));
+    this.cameraTarget.lerpVectors(this.filmStart.target, this.focus, near);
+    safeNormalize(this.camera.up.lerp(up, easing(5.5, dt)));
+    this.camera.position.copy(this.cameraPosition);
+    shakeCamera(this.camera, shake * 0.5);
+    this.camera.lookAt(this.cameraTarget);
   }
 
   private moveCamera(dt: number, shake: number): void {

@@ -83,3 +83,13 @@ export function clamp(value: number, min: number, max: number): number {
 export function easing(rate: number, dt: number): number {
   return 1 - Math.exp(-rate * dt);
 }
+
+/** A copy in random order. */
+export function shuffled<T>(items: readonly T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const other = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[other]] = [copy[other], copy[i]];
+  }
+  return copy;
+}

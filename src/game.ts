@@ -1,5 +1,6 @@
 import { Sound } from './audio/sound';
 import { ARENAS } from './config/arenas';
+import { CHAOS } from './config/ghosts';
 import { MAX_FRAME } from './config/tuning';
 import { Gamepads, type Pad } from './input/gamepads';
 import { readHuman } from './input/human';
@@ -14,20 +15,24 @@ import { Effects } from './render/effects';
 import { FighterPreviews } from './render/fighterPreviews';
 import { GraphicsSetting } from './render/graphicsSetting';
 import { MatchScene } from './render/matchScene';
+import { CameraFlight } from './render/cameraFlight';
 import { OrbitCamera } from './render/orbitCamera';
 import type { Quality } from './render/quality';
 import { Stage, type Viewport } from './render/stage';
 import { BotController } from './sim/bot';
 import { LocalMatch, type Controller } from './sim/localMatch';
 import type { Match, MatchEvent } from './sim/match';
-import { Traps, type TrapGame } from './traps';
-import { ActionCams, CAM_COLUMNS, CAM_SIZE } from './ui/actionCams';
+import { ChaosBanner } from './ui/chaosBanner';
+import { CrashSetting } from './ui/crashSetting';
 import { DeathScreen } from './ui/deathScreen';
 import { byId, onClick, setText } from './ui/dom';
+import { FpsBadge } from './ui/fpsBadge';
+import { GhostCards, type GhostCard } from './ui/ghostCards';
 import { Hud } from './ui/hud';
 import { LanPanel } from './ui/lanPanel';
 import { LobbyView } from './ui/lobbyView';
 import { QrDialog } from './ui/qr';
+import { wantsCalm } from './ui/motion';
 import { RoundOver } from './ui/roundOver';
 import { PadFocus } from './ui/padFocus';
 import { SoundPanel } from './ui/soundPanel';
@@ -40,7 +45,6 @@ const ORBIT_FOV = 45;
 const RESULTS_LOCK_MS = 1_200;
 /** Each half swing of the legs puts a foot down. */
 const FOOTSTEP_DISTANCE = Math.PI / STRIDE;
-const CAM_FPS = { LOW: 24, HIGH: 30 } as const;
 const FULL_SCREEN: Viewport['area'] = [0, 0, 1, 1];
 const SPLIT_SCREENS: Record<number, readonly Viewport['area'][]> = {
   2: [
@@ -65,19 +69,31 @@ export class Game {
   private readonly keyboard = new Keyboard();
   private readonly touch = new TouchControls(this.screen);
   private readonly orbit = new OrbitCamera(this.screen);
+  /** One for each part of the screen. */
+  private flights: CameraFlight[] = [];
+  /** Whether the last frame showed the whole arena during a match. */
+  private sawArena = false;
   private readonly effects = new Effects();
   private readonly previews = new FighterPreviews();
   private readonly hud = new Hud();
   private readonly pads = new Gamepads();
-  private readonly traps: Traps;
-  private readonly actionCams = new ActionCams((slot) => {
-    this.watch(slot);
+  private readonly ghostCards = new GhostCards({
+    becomeGhost: () => {
+      this.touch.pressGhost();
+    },
+    usePower: () => {
+      this.touch.pressPower();
+    },
+  });
+  private readonly chaosBanner = new ChaosBanner(() => {
+    this.sound.warn();
   });
   private readonly soundPanel = new SoundPanel(this.sound, () => {
     if (this.pausedForSound && this.paused) this.togglePause();
     this.pausedForSound = false;
   });
   private readonly roundOver = new RoundOver();
+  private readonly crashes = new CrashSetting();
   private readonly deathScreen = new DeathScreen(() => {
     if (this.match?.phase === 'OVER') this.showResults();
     this.updateView();
@@ -140,17 +156,15 @@ export class Game {
   private paused = false;
   private pausedForSound = false;
   private wholeArena = false;
-  private spectated: number | null = null;
   private resultText = '';
   private resultsAt = 0;
   /** How far each rider of this device has run since their last footstep. */
   private readonly strides = new Map<number, number>();
   private lastFrame = performance.now();
-  private readonly fps = { frames: 0, since: performance.now() };
+  private readonly fps = new FpsBadge();
 
   constructor() {
     this.stage.scene.add(this.effects.object);
-    this.traps = new Traps(this.screen, this.trapGame());
     this.pads.onChange = this.lobbyView.render;
     this.pads.onLost = (seat) => {
       const playing = this.lobby.mode === 'LOCAL' && seat < this.mySlots.length;
@@ -183,34 +197,6 @@ export class Game {
       this.lan.joinRoom(invited);
     }
     requestAnimationFrame(this.frame);
-  }
-
-  private trapGame(): TrapGame {
-    // The traps read these again and again, so they have to stay up to date.
-    const read = {
-      match: () => this.match,
-      outSlots: () => this.outSlots,
-      isSplit: () => this.viewports.length > 1,
-    };
-    return {
-      get match() {
-        return read.match();
-      },
-      get outSlots() {
-        return read.outSlots();
-      },
-      get isSplit() {
-        return read.isSplit();
-      },
-      viewFor: (slot) => this.viewports.at(this.mySlots.indexOf(slot)) ?? this.viewports.at(0),
-      padFor: (slot) => this.padFor(slot),
-      showArena: () => {
-        this.showForTraps();
-      },
-      turnArena: (dx, dy) => {
-        this.orbit.turn(dx, dy);
-      },
-    };
   }
 
   // --- Rounds ---
@@ -281,15 +267,14 @@ export class Game {
     this.showArena();
     this.paused = false;
     this.wholeArena = false;
-    this.spectated = null;
     this.scene = new MatchScene(match, this.effects, this.graphics.quality);
     this.stage.scene.add(this.scene.object);
     match.onEvent = (event) => {
       this.react(event);
     };
+    // Whoever is out sees all of it.
+    this.orbit.setDistance(ARENAS[match.setup.arena].orbitDistance);
     this.hud.startRound(match);
-    this.traps.reset();
-    this.actionCams.startRound(match);
     this.hud.showNotice(null);
     this.roundOver.hide();
     this.lobbyView.setVisible(false);
@@ -322,22 +307,36 @@ export class Game {
     // Guests get the scores from the host.
     if (!guest) this.keepScore(event);
     host?.relay(event);
-    this.sound.react(event);
-    this.scene?.react(event);
+    this.sound.react(event, this.mySlots);
+    if (this.scene) {
+      const filmed = wantsCalm() ? 'STILL' : 'FILM';
+      this.scene.crashStyle = this.crashes.inWorld ? filmed : 'FLAT';
+      this.scene.react(event);
+    }
     this.hud.react(event, this.lobby.slots, this.mySlots);
     if (event.kind === 'go') {
       // Whatever was pressed during the countdown doesn't count.
-      this.keyboard.clearPresses();
-      this.touch.takeJump();
-      this.pads.clearPresses();
+      this.forgetPresses();
     } else if (event.kind === 'finish') {
       this.resultText = event.text;
     } else if (event.kind === 'crash') {
       this.showDeath(event.slot, event.text);
+    } else if (event.kind === 'ghost' && this.mySlots.includes(event.slot)) {
+      // Back to their own view.
+      this.wholeArena = false;
+      this.forgetPresses();
     } else if (event.kind === 'over' && !this.deathScreen.active) {
       this.showResults();
     }
-    if (['go', 'crash', 'finish', 'over'].includes(event.kind)) this.updateView();
+    if (['go', 'crash', 'ghost', 'revive', 'finish', 'over'].includes(event.kind))
+      this.updateView();
+  }
+
+  private forgetPresses(): void {
+    this.keyboard.clearPresses();
+    this.touch.takeJump();
+    this.touch.takePower();
+    this.pads.clearPresses();
   }
 
   private showResults(): void {
@@ -349,12 +348,14 @@ export class Game {
     else this.padFocus.hide();
   }
 
-  /** Over the whole screen, or over the part of whoever crashed when it is split. */
+  /** On the whole screen, or on the part of whoever crashed when it is split. */
   private showDeath(slot: number, cause: string): void {
     const index = this.mySlots.indexOf(slot);
     if (index < 0) return;
     const { area } = this.viewports.at(index) ?? { area: FULL_SCREEN };
-    this.deathScreen.play(slot, area, cause);
+    const seconds = this.scene?.crashSeconds(slot) ?? 0;
+    if (this.crashes.inWorld) this.deathScreen.caption(slot, area, cause, seconds);
+    else this.deathScreen.play(slot, area, cause);
     this.padFor(slot)?.rumble(0.8, 350);
   }
 
@@ -383,46 +384,52 @@ export class Game {
     const alone = match?.entrant(mySlots[0]);
     const running = match?.phase === 'COUNTDOWN' || match?.phase === 'PLAYING';
 
-    // The camera stays with whoever crashed until their death screen is over.
-    if (match && running && !split && !alone?.alive && !this.deathScreen.active) {
-      const stillThere = this.spectated !== null && match.entrant(this.spectated)?.alive;
-      if (!stillThere) this.spectated = match.survivors.at(0)?.slot ?? null;
-    }
-    const watching = match && this.spectated !== null ? match.entrant(this.spectated) : undefined;
-    const showName = running && watching && !this.wholeArena;
-    this.hud.showSpectated(showName ? `${watching.name} (${watching.fighter.name})` : null);
-
     byId('btn-restart').hidden = !this.lan.isInCharge || !this.canMoveOn;
-    this.orbit.enabled = !match || this.wholeArena;
-    this.touch.setActive(running && !this.wholeArena && (alone?.alive ?? false));
-    const splitView = match !== null && split && !this.wholeArena;
+    this.orbit.enabled = !match || this.seesArena;
+    this.touch.setActive(running && !this.seesArena && (alone?.riding ?? false));
+    const splitView = match !== null && split && !this.seesArena;
     byId('split-v').style.opacity = splitView ? '1' : '0';
     byId('split-h').style.opacity = splitView && mySlots.length > 2 ? '1' : '0';
     const chaseLabel = split ? `Split ${mySlots.length}P` : 'Chase';
-    setText(byId('cam-label'), this.wholeArena ? 'System' : chaseLabel);
+    setText(byId('cam-label'), this.seesArena ? 'System' : chaseLabel);
     const single = this.pads.latest ? 'pad' : 'chase';
     const hint = this.wholeArena ? 'orbit' : split ? 'split' : single;
-    // Someone who is out has nothing to steer.
-    const useful = match && (this.wholeArena || split || alone?.alive);
+    // A ghost has a card in that place.
+    const useful = match && (split || alone?.alive);
     this.hud.showHint(useful && !this.touch.enabled ? hint : null);
+  }
+
+  /** Someone who is alone at this device watches the whole arena while they are out. */
+  private get seesArena(): boolean {
+    const { mySlots } = this;
+    return this.wholeArena || (mySlots.length === 1 && this.isWaiting(mySlots[0]));
   }
 
   private get viewports(): Viewport[] {
     const { scene, mySlots } = this;
     const orbit = { camera: this.orbit.camera, fov: ORBIT_FOV };
-    if (!scene || this.wholeArena) return [{ ...orbit, area: FULL_SCREEN }];
+    if (!scene || this.seesArena) return [{ ...orbit, area: FULL_SCREEN }];
     if (mySlots.length === 1) {
-      const camera = scene.camera(this.spectated ?? mySlots[0]);
+      const camera = scene.camera(mySlots[0]);
       return [{ ...(camera ? { camera, fov: CHASE_FOV } : orbit), area: FULL_SCREEN }];
     }
     return SPLIT_SCREENS[mySlots.length > 2 ? 4 : 2].map((area, i) => {
       const slot = mySlots.at(i);
-      // Whoever is out sees the whole arena, to set traps in.
-      const riding =
-        slot !== undefined &&
-        (this.match?.entrant(slot)?.alive === true || this.deathScreen.covers(slot));
-      const camera = riding ? scene.camera(slot) : undefined;
+      const waiting = slot === undefined || this.isWaiting(slot);
+      const camera = waiting ? undefined : scene.camera(slot);
       return { ...(camera ? { camera, fov: CHASE_FOV } : orbit), area };
+    });
+  }
+
+  /** The viewports, but with smooth flights between the cameras. */
+  private fly(dt: number): Viewport[] {
+    const { viewports } = this;
+    if (viewports.length !== this.flights.length) {
+      this.flights = viewports.map(() => new CameraFlight());
+    }
+    return viewports.map((viewport, i) => {
+      if (wantsCalm()) this.flights[i].cut();
+      return this.flights[i].follow(viewport, dt);
     });
   }
 
@@ -432,35 +439,57 @@ export class Game {
     this.updateView();
   }
 
-  private spectateNext(): void {
-    const survivors = this.match?.survivors.map(({ slot }) => slot) ?? [];
-    if (this.spectated === null || survivors.length === 0) return;
-    this.spectated = survivors[(survivors.indexOf(this.spectated) + 1) % survivors.length];
-    this.updateView();
+  // --- Ghosts ---
+
+  /** Whether someone at this device has nothing to steer. */
+  private isWaiting(slot: number): boolean {
+    return this.match?.entrant(slot)?.riding === false && !this.deathScreen.covers(slot);
   }
 
-  // --- For those who are out ---
-
-  /** The people at this device who may change the ground now. */
-  private get outSlots(): number[] {
-    const { match } = this;
-    if (match?.phase !== 'PLAYING' || this.paused) return [];
-    return this.mySlots.filter(
-      (slot) => match.entrant(slot)?.alive === false && !this.deathScreen.covers(slot),
+  private updateGhostCards(): void {
+    const { match, mySlots } = this;
+    const out = mySlots.flatMap((slot) => {
+      const entrant = match?.entrant(slot);
+      return entrant && (entrant.ghost || this.isWaiting(slot)) ? [entrant] : [];
+    });
+    this.ghostCards.update(
+      match?.phase !== 'PLAYING'
+        ? []
+        : out.map((entrant) => ({
+            entrant,
+            area: this.areaOf(entrant.slot),
+            keys: this.ghostKeys(entrant.slot),
+            charge: entrant.charge(match.clock),
+            canReturn: match.survivors.length > 2,
+          })),
     );
   }
 
-  /** Shows the whole arena to aim at, unless someone else on this screen is still riding. */
-  private showForTraps(): void {
-    const riding = this.mySlots.some((slot) => this.match?.entrant(slot)?.alive);
-    if (!this.wholeArena && !riding) this.toggleWholeArena();
+  /** The part of the screen that belongs to this person, whatever they are looking at. */
+  private areaOf(slot: number): Viewport['area'] {
+    const { mySlots } = this;
+    if (mySlots.length === 1) return FULL_SCREEN;
+    return SPLIT_SCREENS[mySlots.length > 2 ? 4 : 2][mySlots.indexOf(slot)];
   }
 
-  /** To one rider, after a click on their action cam. While riding, that can only be yourself. */
-  private watch(slot: number): void {
-    if (this.match?.entrant(this.mySlots[0])?.alive === false) this.spectated = slot;
-    if (this.wholeArena) this.toggleWholeArena();
-    else this.updateView();
+  private ghostKeys(slot: number): GhostCard['keys'] {
+    if (this.padFor(slot)) return { ghost: 'A', power: 'Y' };
+    const local = this.lobby.mode === 'LOCAL';
+    if (!local && this.touch.enabled) return null;
+    const scheme = local ? SHARED_KEYS[this.mySlots.indexOf(slot)] : SINGLE_PLAYER_KEYS;
+    return { ghost: scheme.jumpLabel, power: scheme.powerLabel };
+  }
+
+  /** The ground lights up while something is happening to everyone, and blinks as a warning. */
+  private tintArena(match: Match): void {
+    const newest = [...match.chaos.values()].at(-1);
+    if (!newest) {
+      this.arenaView?.tint(null);
+      return;
+    }
+    const warning = match.clock < newest.from;
+    const strength = warning ? 0.5 + 0.5 * Math.sin(match.clock * 16) : 0.8;
+    this.arenaView?.tint(CHAOS[newest.kind].color, strength);
   }
 
   // --- Controllers ---
@@ -502,8 +531,14 @@ export class Game {
         this.openSoundPanel();
         this.padFocus.show(byId('sound-dialog'));
         return;
-      } else if (pad.wasPressed('y') && this.mySlots.length === 1) this.toggleWholeArena();
+      } else if (pad.wasPressed('y') && this.canSwitchView) this.toggleWholeArena();
     }
+  }
+
+  /** For a controller, on which someone who is out uses the same button for their power. */
+  private get canSwitchView(): boolean {
+    const { mySlots } = this;
+    return mySlots.length === 1 && this.match?.entrant(mySlots[0])?.riding === true;
   }
 
   /** Not online, where the others would have to wait. */
@@ -512,7 +547,7 @@ export class Game {
     this.paused = !this.paused;
     this.hud.showNotice(
       this.paused
-        ? `${reason} · Start or P to go on, Back or Esc to stop${this.pads.count > 0 ? ', X for sound' : ''}`
+        ? `${reason} · Start or P to go on, Back or Esc to stop${this.pads.count > 0 ? ', X for settings' : ''}`
         : null,
     );
   }
@@ -560,7 +595,7 @@ export class Game {
     this.sound.update();
     // Leave the processor to the QR scanner.
     if (!this.match && document.querySelector('#scan-dialog[open]')) return;
-    this.countFrame(now);
+    this.fps.count(now);
     const dt = Math.min(elapsed, MAX_FRAME);
     const { match, scene } = this;
 
@@ -575,23 +610,10 @@ export class Game {
       const { mySlots } = this;
       const me = match.entrant(mySlots[0]);
       this.hud.update(match, mySlots.length === 1 ? me : undefined);
-      scene.previews = this.traps.update(dt);
-      const { quality } = this.graphics;
-      const following = this.wholeArena || this.deathScreen.active ? null : this.spectated;
-      const cams = {
-        visible:
-          mySlots.length === 1 && match.phase !== 'OVER' && (this.wholeArena || following !== null),
-        hidden: following,
-        fps: CAM_FPS[quality],
-      };
-      this.actionCams.update(match, dt, cams, (slots, sheet) => {
-        const cameras = slots.flatMap((slot) => scene.camera(slot) ?? []);
-        return this.stage.renderTiles(sheet, cameras, CHASE_FOV, CAM_COLUMNS, CAM_SIZE);
-      });
+      this.tintArena(match);
       if (me) this.touch.showFuel(me.state.fuel, me.state.grounded);
     } else {
-      this.traps.update(dt);
-      this.actionCams.hide();
+      this.arenaView?.tint(null);
       this.orbit.drift(dt, ARENAS[this.lobby.arena].orbitDistance);
       this.previews.render(
         dt,
@@ -599,10 +621,17 @@ export class Game {
         this.graphics.quality,
       );
     }
+    this.updateGhostCards();
+    this.chaosBanner.update(match);
     keepScreenOn(match !== null || this.lan.state.view !== 'idle');
+    // Someone who crashed rises straight up from where it happened.
+    const rises = scene !== null && this.seesArena;
+    const camera = rises && !this.sawArena ? scene.camera(this.mySlots[0]) : undefined;
+    if (camera) this.orbit.faceFrom(camera.position);
+    this.sawArena = rises;
     this.orbit.update(scene?.shake ?? 0);
     this.effects.update(dt);
-    this.stage.render(dt, this.viewports);
+    this.stage.render(dt, this.fly(dt));
   };
 
   /** Only of the people at this device: six riders at once would be a drum roll. */
@@ -614,15 +643,6 @@ export class Game {
       if (distance >= FOOTSTEP_DISTANCE) this.sound.footstep();
       this.strides.set(slot, distance % FOOTSTEP_DISTANCE);
     }
-  }
-
-  private countFrame(now: number): void {
-    this.fps.frames++;
-    const seconds = (now - this.fps.since) / 1000;
-    if (seconds < 0.4) return;
-    byId('fps-badge').textContent = `${Math.round(this.fps.frames / seconds)} FPS`;
-    this.fps.frames = 0;
-    this.fps.since = now;
   }
 
   // --- Buttons and keys ---
@@ -642,12 +662,6 @@ export class Game {
     });
     onClick('btn-cam', () => {
       this.toggleWholeArena();
-    });
-    onClick('btn-spec-orbit', () => {
-      this.toggleWholeArena();
-    });
-    onClick('btn-spec-next', () => {
-      this.spectateNext();
     });
     onClick('btn-touch-toggle', () => {
       this.touch.nextMode();
@@ -681,8 +695,6 @@ export class Game {
 
   private press(code: string): void {
     if (!this.match) return;
-    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code)?.[1];
-    if (digit) this.traps.pressNumber(Number(digit));
     switch (code) {
       case 'KeyV':
         this.toggleWholeArena();
@@ -692,9 +704,6 @@ export class Game {
         break;
       case 'KeyP':
         this.togglePause();
-        break;
-      case 'Tab':
-        this.spectateNext();
         break;
       case 'Escape':
         this.exitMatch();

@@ -1,7 +1,6 @@
 import {
   BufferGeometry,
   CircleGeometry,
-  ConeGeometry,
   CylinderGeometry,
   Float32BufferAttribute,
   Group,
@@ -9,227 +8,146 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
-  OctahedronGeometry,
-  Quaternion,
+  TorusGeometry,
   Vector3,
 } from 'three';
-import {
-  HAZARD_WARNING_SECONDS,
-  LAVA_HALF_LENGTH,
-  MAX_HAZARDS,
-  SPIKE_HEIGHT,
-  type HazardKind,
-} from '../config/hazards';
+import { CHAOS_WARNING_SECONDS } from '../config/ghosts';
+import { LAVA_HALF_WIDTH, LAVA_HEIGHT, METEOR_RADIUS, METEORS } from '../config/hazards';
+import type { Planet } from '../sim/arena';
+import type { HazardSetup } from '../sim/hazards';
 import { clamp } from '../sim/math';
-import { hazardInfo, type HazardSetup } from '../sim/hazards';
 import type { Match } from '../sim/match';
-import { BEAM } from './itemViews';
 
 /** Above the ground, so that the two don't flicker through each other. */
 const LIFT = 0.07;
-const METEOR_START = 34;
-const CRACK_PARTS = 11;
+const METEOR_START = 40;
+const METEOR_COLOR = 0xff7a4d;
 /** Rising and sinking back. */
-const MOVE_SECONDS = 0.25;
+const MOVE_SECONDS = 0.3;
 
-/** A disc of radius 1 that bends down like the ground, once it is scaled by `bend`. */
+/** A disc of radius 1 that bends down like the ground, once it is scaled by its bend. */
 const PATCH = createPatch();
-const SPIKE = new ConeGeometry(1, SPIKE_HEIGHT + 0.4, 5).translate(0, SPIKE_HEIGHT / 2, 0);
-const ARROW = new ConeGeometry(0.55, 0.9, 4);
-const ROCK = new IcosahedronGeometry(1.5);
-const EMBER = new OctahedronGeometry(1);
-const RIM = new CylinderGeometry(1, 1, 0.16, 14, 1, true);
+const ROCK = new IcosahedronGeometry(2.4);
+const RIM = new CylinderGeometry(1, 1, 0.16, 18, 1, true);
 
 const Y_AXIS = new Vector3(0, 1, 0);
+const Z_AXIS = new Vector3(0, 0, 1);
 const up = new Vector3();
-const along = new Vector3();
-const middle = new Vector3();
-const turn = new Quaternion();
 
-interface View {
-  root: Group;
-  patch: Mesh<BufferGeometry, MeshBasicMaterial>;
-  rim: Mesh<BufferGeometry, MeshBasicMaterial>;
-  beam: Mesh<BufferGeometry, MeshBasicMaterial>;
-  spike: Mesh<BufferGeometry, MeshLambertMaterial>;
-  arrow: Mesh<BufferGeometry, MeshBasicMaterial>;
-  rock: Mesh<BufferGeometry, MeshLambertMaterial>;
-  crack: Group;
-  lava: MeshBasicMaterial[];
-  materials: (MeshBasicMaterial | MeshLambertMaterial)[];
-  id: number;
-}
-
-/** A hazard that someone is aiming, but hasn't placed yet. */
-export interface HazardPreview {
-  kind: HazardKind;
-  planet: number;
-  up: Vector3;
-  allowed: boolean;
-}
-
-const MAX_PREVIEWS = 4;
-const REFUSED = 0xff2222;
-const ROCK_COLOR = 0xffa040;
-const LAVA_COLORS = [0xff5a00, 0xffb020];
-
-/** What spectators do to the ground. A fixed number of views, made before the round starts. */
+/** Meteors and rings of lava. A fixed number of views, made before the round starts. */
 export class HazardViews {
   readonly object = new Group();
-  /** Set this every frame. */
-  previews: readonly HazardPreview[] = [];
-  private readonly views: View[];
-  private readonly ghosts: View[];
+  private readonly meteors: MeteorView[];
+  private readonly rings: LavaView[];
 
   constructor(private readonly match: Match) {
-    this.views = Array.from({ length: MAX_HAZARDS }, createView);
-    this.ghosts = Array.from({ length: MAX_PREVIEWS }, createView);
-    for (const { materials } of this.ghosts) {
-      for (const material of materials) {
-        material.transparent = true;
-        material.depthWrite = false;
-      }
-    }
-    this.object.add(...[...this.views, ...this.ghosts].map(({ root }) => root));
+    this.meteors = Array.from({ length: METEORS }, () => new MeteorView());
+    this.rings = match.arena.planets.map((planet) => new LavaView(planet));
+    this.object.add(...[...this.meteors, ...this.rings].map(({ object }) => object));
   }
 
   update(): void {
+    const { clock, arena } = this.match;
     const hazards = [...this.match.hazards.values()];
-    this.views.forEach((view, i) => {
-      const hazard = hazards.at(i);
-      view.root.visible = hazard !== undefined;
-      if (!hazard) return;
-      if (view.id !== hazard.id) this.place(view, hazard);
-      this.animate(view, hazard);
+    // All marks at once would tell nobody anything, so each comes with its own rock.
+    const meteors = hazards.filter(
+      ({ kind, from }) => kind === 'METEOR' && clock > from - CHAOS_WARNING_SECONDS,
+    );
+    this.meteors.forEach((view, i) => {
+      const meteor = meteors.at(i);
+      view.object.visible = meteor !== undefined;
+      if (meteor) view.update(meteor, arena.planets[meteor.planet], clock);
     });
-    this.ghosts.forEach((view, i) => {
-      const preview = this.previews.at(i);
-      view.root.visible = preview !== undefined;
-      if (preview) this.showPreview(view, preview);
+    this.rings.forEach((view, planet) => {
+      const lava = hazards.find((hazard) => hazard.kind === 'LAVA' && hazard.planet === planet);
+      view.object.visible = lava !== undefined;
+      if (lava) view.update(lava, clock);
     });
-  }
-
-  /** The hazard as it will look, but see-through, and red where it isn't allowed. */
-  private showPreview(view: View, { kind, planet, up, allowed }: HazardPreview): void {
-    const { clock } = this.match;
-    const shape = this.match.hazardShape(kind, planet, up);
-    const hazard = { ...shape, id: -1, slot: 0, from: clock - 1, until: clock + 1 };
-    this.place(view, hazard);
-    this.animate(view, hazard);
-    if (kind === 'METEOR') {
-      view.rock.visible = true;
-      view.rock.position.y = 3.5 + Math.sin(clock * 5) * 0.6;
-    }
-    view.beam.visible = true;
-    view.rock.material.color.set(ROCK_COLOR);
-    view.lava.forEach(({ color }, i) => color.set(LAVA_COLORS[i]));
-    for (const material of view.materials) {
-      material.opacity = 0.55;
-      if (!allowed) material.color.set(REFUSED);
-    }
-    view.beam.material.opacity = 0.25;
   }
 
   dispose(): void {
-    for (const { materials } of [...this.views, ...this.ghosts])
-      for (const material of materials) material.dispose();
-  }
-
-  private place(view: View, hazard: HazardSetup): void {
-    const { center, radius } = this.match.arena.planets[hazard.planet];
-    const { color, radius: size } = hazardInfo(hazard);
-    const { root, patch, rim, beam, spike, arrow, crack } = view;
-    view.id = hazard.id;
-    up.fromArray(hazard.up);
-    root.position.copy(center).addScaledVector(up, radius + LIFT);
-    root.quaternion.setFromUnitVectors(Y_AXIS, up);
-    patch.scale.set(size, size ** 2 / radius, size);
-    rim.scale.set(size, 1, size);
-    rim.position.y = -(size ** 2) / radius / 2;
-    for (const { material } of [patch, rim, beam, spike, arrow]) material.color.set(color);
-
-    if (hazard.kind !== 'LAVA') return;
-    // The crack is laid out in the root's own directions, so turn the arena's back first.
-    turn.copy(root.quaternion).invert();
-    along.fromArray(hazard.along).applyQuaternion(turn);
-    crack.children.forEach((part, i) => {
-      const angle = ((i / (CRACK_PARTS - 1)) * 2 - 1) * (LAVA_HALF_LENGTH / radius);
-      middle.copy(Y_AXIS).multiplyScalar(Math.cos(angle)).addScaledVector(along, Math.sin(angle));
-      part.quaternion.setFromUnitVectors(Y_AXIS, middle);
-      part.position.copy(middle).multiplyScalar(radius).addScaledVector(Y_AXIS, -radius);
-      part.scale.set(size * (i % 2 ? 1.15 : 0.9), 0.16, size * (i % 2 ? 0.95 : 1.2));
-    });
-  }
-
-  private animate(view: View, hazard: HazardSetup): void {
-    const { kind, from, until } = hazard;
-    const { clock } = this.match;
-    const { patch, rim, beam, spike, arrow, rock, crack } = view;
-    const warning = clock < from;
-    const pulse = 0.5 + 0.5 * Math.sin(clock * 16);
-    const shown = clamp(Math.min(clock - from, until - clock) / MOVE_SECONDS, 0, 1);
-    const on = (which: HazardKind) => kind === which && !warning;
-
-    beam.visible = warning;
-    rim.visible = kind !== 'LAVA';
-    patch.visible = kind !== 'LAVA' && kind !== 'SPIKE' ? true : warning && kind === 'SPIKE';
-    patch.material.opacity = warning ? 0.2 + pulse * 0.35 : PATCH_OPACITY[kind] * shown;
-    if (kind === 'HOLE') patch.material.color.set(warning ? hazardInfo(hazard).color : 0x020108);
-
-    spike.visible = on('SPIKE');
-    spike.position.y = (shown - 1) * SPIKE_HEIGHT;
-    arrow.visible = on('PAD');
-    arrow.position.y = 0.7 + ((clock * 2.4) % 1) * 1.1;
-    crack.visible = kind === 'LAVA';
-    crack.scale.y = 1;
-    for (const part of crack.children) part.visible = warning ? pulse > 0.45 : shown > 0.2;
-
-    const left = clamp((from - clock) / HAZARD_WARNING_SECONDS, 0, 1);
-    rock.visible = kind === 'METEOR' && warning;
-    rock.position.y = left * METEOR_START;
-    rock.rotation.set(clock * 5, clock * 3, 0);
+    for (const view of [...this.meteors, ...this.rings]) view.dispose();
   }
 }
 
-/** How solid the ground looks once a hazard works. */
-const PATCH_OPACITY: Readonly<Record<HazardKind, number>> = {
-  SPIKE: 0,
-  HOLE: 0.96,
-  LAVA: 0,
-  ICE: 0.72,
-  PAD: 0.7,
-  METEOR: 0.6,
-};
+/** A mark on the ground, and the rock that comes down on it. */
+class MeteorView {
+  readonly object = new Group();
+  private readonly patch = new Mesh(
+    PATCH,
+    new MeshBasicMaterial({ color: METEOR_COLOR, transparent: true, depthWrite: false }),
+  );
+  private readonly rim = new Mesh(RIM, new MeshBasicMaterial({ color: METEOR_COLOR }));
+  private readonly rock = new Mesh(
+    ROCK,
+    new MeshLambertMaterial({ color: 0xffa040, flatShading: true }),
+  );
 
-function createView(): View {
-  const root = new Group();
-  root.visible = false;
-  const glow = (opacity: number) =>
-    new MeshBasicMaterial({ transparent: true, opacity, depthWrite: false });
-  const patch = new Mesh(PATCH, glow(0.5));
-  const rim = new Mesh(RIM, new MeshBasicMaterial());
-  const beam = new Mesh(BEAM, glow(0.4));
-  const spike = new Mesh(SPIKE, new MeshLambertMaterial({ flatShading: true }));
-  const arrow = new Mesh(ARROW, new MeshBasicMaterial());
-  const rock = new Mesh(ROCK, new MeshLambertMaterial({ color: ROCK_COLOR, flatShading: true }));
-  const crack = new Group();
-  const lava = LAVA_COLORS.map((color) => new MeshBasicMaterial({ color }));
-  for (let i = 0; i < CRACK_PARTS; i++) crack.add(new Mesh(EMBER, lava[i % 2]));
-  root.add(patch, rim, beam, spike, arrow, rock, crack);
-  const materials = [patch, rim, beam, spike, arrow, rock].map(({ material }) => material);
-  return {
-    root,
-    patch,
-    rim,
-    beam,
-    spike,
-    arrow,
-    rock,
-    crack,
-    lava,
-    materials: [...materials, ...lava],
-    id: 0,
-  };
+  constructor() {
+    this.object.visible = false;
+    this.object.add(this.patch, this.rim, this.rock);
+  }
+
+  update({ up: at, from, until }: HazardSetup, { center, radius }: Planet, clock: number): void {
+    const { object, patch, rim, rock } = this;
+    const bend = METEOR_RADIUS ** 2 / radius;
+    up.fromArray(at);
+    object.position.copy(center).addScaledVector(up, radius + LIFT);
+    object.quaternion.setFromUnitVectors(Y_AXIS, up);
+    patch.scale.set(METEOR_RADIUS, bend, METEOR_RADIUS);
+    rim.scale.set(METEOR_RADIUS, 1, METEOR_RADIUS);
+    rim.position.y = -bend / 2;
+
+    const falling = clock < from;
+    const left = clamp((from - clock) / CHAOS_WARNING_SECONDS, 0, 1);
+    rim.visible = falling;
+    patch.material.opacity = falling
+      ? 0.2 + 0.35 * (1 - left)
+      : 0.7 * clamp((until - clock) / (until - from), 0, 1);
+    rock.visible = falling;
+    rock.position.y = left * METEOR_START;
+    rock.rotation.set(clock * 5, clock * 3, 0);
+  }
+
+  dispose(): void {
+    for (const { material } of [this.patch, this.rim, this.rock]) material.dispose();
+  }
+}
+
+/** Lava all the way around a planet. During the warning, it only blinks at the surface. */
+class LavaView {
+  readonly object: Mesh<TorusGeometry, MeshBasicMaterial>;
+
+  constructor({ center, radius }: Planet) {
+    // Sunk into the ground, so that it stands as high as the rules say.
+    const middle = radius + LAVA_HEIGHT - LAVA_HALF_WIDTH;
+    const segments = Math.round(radius * 5);
+    this.object = new Mesh(
+      new TorusGeometry(middle, LAVA_HALF_WIDTH, 6, segments),
+      new MeshBasicMaterial({ transparent: true }),
+    );
+    this.object.position.copy(center);
+    this.object.visible = false;
+  }
+
+  update({ up: at, from, until }: HazardSetup, clock: number): void {
+    const { object } = this;
+    const { material } = object;
+    const wave = 0.5 + 0.5 * Math.sin(clock * (clock < from ? 18 : 6));
+    const risen = clamp(Math.min(clock - from, until - clock) / MOVE_SECONDS, 0, 1);
+    object.quaternion.setFromUnitVectors(Z_AXIS, up.fromArray(at));
+    // Growing by this little lifts it out of the ground all around.
+    object.scale.setScalar(
+      1 - (1 - risen) * (LAVA_HEIGHT * 0.7 * (1 / object.geometry.parameters.radius)),
+    );
+    material.color.setRGB(1, 0.22 + 0.36 * wave, 0.04);
+    material.opacity = clock < from ? 0.25 + 0.5 * wave : 1;
+  }
+
+  dispose(): void {
+    this.object.geometry.dispose();
+    this.object.material.dispose();
+  }
 }
 
 function createPatch(): BufferGeometry {

@@ -31,11 +31,6 @@
 /* ==================== MOBILE-FIRST FLOATING PLANET + SETUP SHEET ==================== */
 @media (max-width: 767px) {
   #fps-badge {
-    display: none;
-  }
-
-  body.in-game #fps-badge {
-    display: block;
     top: calc(max(8px, var(--sat)) + 98px);
     left: max(10px, var(--sal));
     right: auto;
@@ -115,9 +110,6 @@
   .hud-pill-top {
     font-size: 0.66rem;
   }
-  .hud-pill-name {
-    max-width: 52px;
-  }
   .hud-pill-state {
     font-size: 0.62rem;
   }
@@ -128,6 +120,10 @@
     max-width: calc(100vw - 80px);
   }
 
+  /* Only the latest, as there is little room. */
+  .kf-item:nth-last-child(n + 3) {
+    display: none;
+  }
   .kf-item {
     font-size: 0.7rem;
     padding: 5px 10px;
@@ -137,16 +133,6 @@
     top: calc(max(8px, var(--sat)) + 98px);
     font-size: 0.76rem;
     padding: 6px 14px;
-  }
-
-  #spectator-bar {
-    bottom: max(18px, calc(var(--sab) + 12px));
-    padding: 7px 12px;
-    gap: 8px;
-    font-size: 0.74rem;
-    max-width: calc(100vw - 16px);
-    flex-wrap: wrap;
-    justify-content: center;
   }
 
   #bottom-hint {
@@ -669,5 +655,16 @@
   }
   .brand-sub {
     display: none;
+  }
+}
+
+/* From top to bottom: callouts, what a ghost does to everyone, and the news. */
+@media (max-width: 767px) and (orientation: portrait) {
+  #kill-feed {
+    top: calc(max(8px, var(--sat)) + 284px);
+  }
+  /* Below the joystick. */
+  #power-status {
+    bottom: calc(max(14px, var(--sab)) + 46px);
   }
 }

@@ -32,17 +32,25 @@ export class InputQueue {
   }
 
   next(): RiderInput {
+    // Presses in skipped inputs still count.
     let jumpPressed = false;
+    let powerPressed = false;
     while (this.waiting.length > MAX_WAITING) {
-      jumpPressed ||= this.take()?.jumpPressed ?? false;
+      const skipped = this.take();
+      jumpPressed ||= skipped?.jumpPressed ?? false;
+      powerPressed ||= skipped?.powerPressed ?? false;
     }
     const input = this.take();
     if (input) {
       this.starvedTicks = 0;
-      this.held = { ...input, jumpPressed: input.jumpPressed || jumpPressed };
+      this.held = {
+        ...input,
+        jumpPressed: input.jumpPressed || jumpPressed,
+        powerPressed: input.powerPressed || powerPressed,
+      };
     } else {
       this.starvedTicks++;
-      this.held = { ...this.held, jumpPressed: false };
+      this.held = { ...this.held, jumpPressed: false, powerPressed: false };
     }
     return this.held;
   }

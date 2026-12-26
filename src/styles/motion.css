@@ -266,3 +266,15 @@
     display: none;
   }
 }
+
+/* After the leaderboard has moved; see standingsReveal.ts. */
+.overlay:not(.hidden) .award {
+  animation: award-in 0.5s calc(1.9s + var(--index) * 0.25s) var(--bouncy) backwards;
+}
+@keyframes award-in {
+  from {
+    opacity: 0;
+    scale: 0.2;
+    rotate: -14deg;
+  }
+}

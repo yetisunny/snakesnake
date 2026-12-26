@@ -1,5 +1,10 @@
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
+/** Whether this person asked their device for less movement. */
+export function wantsCalm(): boolean {
+  return calm.matches;
+}
+
 /** Makes an element that stays on the page jump out once more. New elements use motion.css. */
 export function pop(element: HTMLElement): void {
   if (calm.matches) return;

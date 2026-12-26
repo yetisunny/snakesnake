@@ -135,9 +135,6 @@ export class GuestSession {
           sendInputs: (seq, inputs) => {
             this.send({ t: 'input', round, seq, inputs: packInputs(inputs) }, 'fast');
           },
-          sendHazard: (kind, planet, up) => {
-            this.send({ t: 'hazard', round, kind, planet, up });
-          },
         });
         this.options.onStart(this.match);
         break;

@@ -1,4 +1,3 @@
-import { Vector3 } from 'three';
 import { MAX_PLAYERS } from '../config/players';
 import { cleanName, type Lobby } from '../lobby/lobby';
 import { BotController } from '../sim/bot';
@@ -13,6 +12,7 @@ import {
   packRider,
   packTrailPoint,
   PROTOCOL_VERSION,
+  trailKey,
   unpackInputs,
   type GuestMessage,
   type HostMessage,
@@ -84,8 +84,8 @@ export class HostSession {
     this.match = match;
     this.trailPoints = [];
     this.sinceSnapshot = 0;
-    match.onTrailPoint = (slot, point) => {
-      this.trailPoints.push(...packTrailPoint(slot, point));
+    match.onTrailPoint = (slot, path, point) => {
+      this.trailPoints.push(...packTrailPoint(trailKey(slot, path), point));
     };
     for (const seat of this.seats.values()) seat.inputs.reset();
     this.broadcast({ t: 'start', setup: match.setup, resume: null });
@@ -119,7 +119,9 @@ export class HostSession {
     }
     const acks = Array.from({ length: MAX_PLAYERS }, () => 0);
     for (const { slot, inputs } of this.seats.values()) acks[slot] = inputs.confirmed;
-    const riders = match.survivors.map(({ slot, state }) => packRider(slot, state));
+    const riders = match.entrants
+      .filter(({ riding }) => riding)
+      .map(({ slot, state }) => packRider(slot, state));
     const snapshot = { round, time: Math.round(match.clock * 1000) / 1000, acks, riders };
     this.broadcast({ t: 'snapshot', snapshot }, 'fast');
   }
@@ -221,17 +223,21 @@ export class HostSession {
     if (match?.phase === 'COUNTDOWN') {
       this.send(seat, { t: 'start', setup: match.setup, resume: null });
     } else if (match?.phase === 'PLAYING') {
-      const { setup, clock, entrants, survivors } = match;
+      const { setup, clock, entrants } = match;
       const items = [...match.items.values()];
       const hazards = [...match.hazards.values()];
-      const alive = survivors.map(({ slot }) => slot);
-      this.send(seat, { t: 'start', setup, resume: { clock, alive, items, hazards } });
+      const chaos = [...match.chaos.values()];
+      const statuses = entrants.map(({ status }) => status);
+      const resume = { clock, entrants: statuses, items, hazards, chaos };
+      this.send(seat, { t: 'start', setup, resume });
       // Points still waiting in `trailPoints` go to everyone later, so leave them out here.
-      const waiting = countBySlot(this.trailPoints);
-      const history = entrants.flatMap(({ slot, trail }) =>
-        trail.points
-          .slice(0, trail.points.length - (waiting.get(slot) ?? 0))
-          .flatMap((point) => packTrailPoint(slot, point)),
+      const waiting = countByTrail(this.trailPoints);
+      const history = entrants.flatMap(({ slot, paths }) =>
+        paths.flatMap(({ points }, path) => {
+          const key = trailKey(slot, path);
+          const known = Math.max(0, points.length - (waiting.get(key) ?? 0));
+          return points.slice(0, known).flatMap((point) => packTrailPoint(key, point));
+        }),
       );
       for (let i = 0; i < history.length; i += TRAIL_CHUNK) {
         const points = history.slice(i, i + TRAIL_CHUNK);
@@ -248,13 +254,6 @@ export class HostSession {
           seat.inputs.push(message.seq, unpackInputs(message.inputs));
         }
         break;
-      case 'hazard': {
-        const up = new Vector3(...message.up);
-        if (message.round !== this.match?.setup.round || up.length() < 0.1) break;
-        // The match checks whether this guest may do that now.
-        this.match.placeHazard(seat.slot, message.kind, message.planet, up.normalize());
-        break;
-      }
       case 'profile':
         this.lobby.update(({ slots }) => {
           const slot = slots[seat.slot];
@@ -346,7 +345,7 @@ export class HostSession {
   }
 }
 
-function countBySlot(packedTrail: readonly number[]): Map<number, number> {
+function countByTrail(packedTrail: readonly number[]): Map<number, number> {
   const counts = new Map<number, number>();
   for (let i = 0; i < packedTrail.length; i += 6) {
     counts.set(packedTrail[i], (counts.get(packedTrail[i]) ?? 0) + 1);

@@ -83,6 +83,21 @@ export class Sound {
     });
   }
 
+  /** A tiny boing over a trail, and a soft whoosh under one. */
+  private pass(how: 'over' | 'under' | null): void {
+    const pitch = between(0.92, 1.1);
+    if (how === 'over') {
+      this.play(
+        { frequency: 230 * pitch, seconds: 0.09, volume: 0.03, to: 420 * pitch },
+        { frequency: 420 * pitch, seconds: 0.1, volume: 0.022, delay: 0.08, to: 300 * pitch },
+        { frequency: 300 * pitch, seconds: 0.14, volume: 0.014, delay: 0.17, to: 370 * pitch },
+      );
+    } else if (how === 'under') {
+      this.puff({ seconds: 0.24, volume: 0.09, below: 1300 * pitch });
+      this.play({ frequency: 330 * pitch, seconds: 0.2, volume: 0.016, to: 190 * pitch });
+    }
+  }
+
   /** Sets the jetpack roar to the number of riders flying. */
   setJets(count: number): void {
     if (!this.context || !this.jet) return;
@@ -91,7 +106,13 @@ export class Sound {
     this.jet.gain.setTargetAtTime(volume, this.context.currentTime, 0.09);
   }
 
-  react(event: MatchEvent): void {
+  /** One second closer to something big. */
+  warn(): void {
+    this.play({ frequency: NOTES.A4, seconds: 0.14, volume: 0.1 });
+  }
+
+  /** `mySlots` are the riders of this device. */
+  react(event: MatchEvent, mySlots: readonly number[]): void {
     switch (event.kind) {
       case 'count':
         this.play({ frequency: NOTES.G4, seconds: 0.22, volume: 0.13 });
@@ -128,11 +149,43 @@ export class Sound {
           { frequency: NOTES.C6, seconds: 0.34, volume: 0.05, delay: 0.14 },
         );
         break;
-      case 'hazard':
+      case 'chaos':
         this.play(
-          { frequency: NOTES.A4, seconds: 0.3, volume: 0.06 },
-          { frequency: NOTES.E4, seconds: 0.45, volume: 0.07, delay: 0.16 },
+          { frequency: NOTES.A4, seconds: 0.35, volume: 0.09 },
+          { frequency: NOTES.E4, seconds: 0.4, volume: 0.09, delay: 0.18 },
+          { frequency: NOTES.C4, seconds: 0.7, volume: 0.1, delay: 0.36 },
         );
+        break;
+      case 'offer':
+        if (mySlots.includes(event.slot)) {
+          this.play(
+            { frequency: NOTES.E4, seconds: 0.3, volume: 0.06 },
+            { frequency: NOTES.A4, seconds: 0.5, volume: 0.06, delay: 0.14 },
+          );
+        }
+        break;
+      case 'ghost':
+        if (mySlots.includes(event.slot)) {
+          this.play({ frequency: NOTES.C4, seconds: 0.8, volume: 0.07, to: NOTES.A4 });
+        }
+        break;
+      case 'snag':
+        // Like stepping in glue.
+        if (mySlots.includes(event.slot)) {
+          this.play({ frequency: NOTES.E4, seconds: 0.45, volume: 0.1, to: 90 });
+        }
+        break;
+      case 'revive':
+        this.play(
+          { frequency: NOTES.C5, seconds: 0.2, volume: 0.09 },
+          { frequency: NOTES.E5, seconds: 0.2, volume: 0.09, delay: 0.09 },
+          { frequency: NOTES.C6, seconds: 0.5, volume: 0.06, delay: 0.18 },
+        );
+        break;
+      case 'pulse':
+        if (event.chaos.kind !== 'QUAKE') break;
+        this.play({ frequency: 82, seconds: 0.6, volume: 0.24, to: 38 });
+        this.puff({ seconds: 0.7, volume: 0.28, below: 480 });
         break;
       case 'erupt':
         this.play({ frequency: 110, seconds: 0.45, volume: 0.2, to: 42 });
@@ -146,8 +199,11 @@ export class Sound {
           { frequency: NOTES.C6, seconds: 0.8, volume: 0.05, delay: 0.42 },
         );
         break;
-      // Passing over or under a trail happens too often for a sound.
       case 'callout':
+        // The passes of others would be too much.
+        if (mySlots.includes(event.slot)) this.pass(event.pass);
+        break;
+      case 'hazard':
       case 'finish':
       case 'spawn':
         break;

@@ -1,9 +1,9 @@
 import { Vector3 } from 'three';
 import type { Controller, LocalMatch } from './localMatch';
 import { OWN_TRAIL_SKIP } from '../config/tuning';
-import { deathBy, distanceToHazard } from './hazards';
-import { orthonormalize } from './math';
-import type { Entrant } from './match';
+import type { Entrant } from './entrant';
+import { distanceToHazard } from './hazards';
+import { clamp, orthonormalize } from './math';
 import { NEUTRAL_INPUT, type RiderInput } from './rider';
 import type { TrailPoint } from './trail';
 
@@ -18,6 +18,13 @@ const ITEM_SIGHT = 22;
 const DANGER = 1.6;
 /** Bots decide 20 times a second, which keeps long matches cheap for the host. */
 const TICKS_PER_DECISION = 3;
+/** Ghosts steer for a point this far in front of someone, to cut them off. */
+const CUT_OFF = 7;
+/** Chances per tick for a bot who is out, which make it choose within a second or so. */
+const GHOST_CHANCE = 1 / 60;
+const POWER_CHANCE = 1 / 90;
+/** Bots notice only now and then that left has become right, or it wouldn't bother them at all. */
+const MIRROR_SKILL = 0.75;
 
 const up = new Vector3();
 const forward = new Vector3();
@@ -37,15 +44,43 @@ export class BotController implements Controller {
   }
 
   sample(entrant: Entrant, match: LocalMatch): RiderInput {
+    if (!entrant.riding) return choose();
     if (this.wait > 0) {
       this.wait--;
-      this.input = { ...this.input, jumpPressed: false };
+      this.input = { ...this.input, jumpPressed: false, powerPressed: false };
     } else {
       this.wait = TICKS_PER_DECISION - 1;
-      this.input = decide(entrant, match);
+      this.input = entrant.ghost ? hunt(entrant, match) : decide(entrant, match);
     }
     return this.input;
   }
+}
+
+/** Between coming back as a ghost and doing something to everyone. */
+function choose(): RiderInput {
+  return {
+    ...NEUTRAL_INPUT,
+    jumpPressed: Math.random() < GHOST_CHANCE,
+    powerPressed: Math.random() < POWER_CHANCE,
+  };
+}
+
+/** Chases whoever is nearest. */
+function hunt(ghost: Entrant, match: LocalMatch): RiderInput {
+  const { state } = ghost;
+  let best = Infinity;
+  goal.copy(state.pos);
+  for (const { state: prey } of match.survivors) {
+    const distance = prey.pos.distanceTo(state.pos);
+    if (distance >= best) continue;
+    best = distance;
+    goal.copy(prey.pos).addScaledVector(prey.forward, CUT_OFF);
+  }
+  goal.sub(state.pos);
+  const angle = Math.atan2(goal.dot(state.right), goal.dot(state.forward));
+  const steer = clamp(angle * 1.6, -1, 1);
+  const { lowWall } = lookAhead(ghost, match, steer, nearbyTrail(ghost, match));
+  return { ...NEUTRAL_INPUT, steer, jumpPressed: state.grounded && lowWall };
 }
 
 function decide(bot: Entrant, match: LocalMatch): RiderInput {
@@ -72,8 +107,10 @@ function decide(bot: Entrant, match: LocalMatch): RiderInput {
   const { grounded, fuel, altitude } = bot.state;
   const inDanger = bestClearance < DANGER;
   const hopping = match.arena.planets.length > 1 && altitude < 10 && Math.random() < 0.03;
+  const mirrored = match.effects.grip < 0 && Math.random() < MIRROR_SKILL;
   return {
-    steer,
+    ...NEUTRAL_INPUT,
+    steer: mirrored ? -steer : steer,
     jumpHeld: false,
     jumpPressed: grounded && (lowWallAhead || inDanger),
     jetHeld: !grounded && fuel > 15 && (inDanger || hopping),
@@ -98,11 +135,12 @@ function nearbyTrail(bot: Entrant, match: LocalMatch): TrailPoint[] {
   for (const other of match.entrants) {
     const isOwn = other === bot;
     if (isOwn && match.setup.rules.ownTrail === 'SAFE') continue;
-    const { points } = other.trail;
-    const end = points.length - 1 - (isOwn ? OWN_TRAIL_SKIP : 0);
-    for (let i = 0; i < end; i += 2) {
-      if (points[i].pos.distanceToSquared(bot.state.pos) < reach * reach) found.push(points[i]);
-    }
+    other.paths.forEach(({ points }, path) => {
+      const end = points.length - 1 - (isOwn && path === other.path ? OWN_TRAIL_SKIP : 0);
+      for (let i = 0; i < end; i += 2) {
+        if (points[i].pos.distanceToSquared(bot.state.pos) < reach * reach) found.push(points[i]);
+      }
+    });
   }
   return found;
 }
@@ -133,11 +171,11 @@ function lookAhead(
 
     probe.copy(planet.center).addScaledVector(up, planet.radius + state.altitude + 0.6);
     for (const hazard of match.hazards.values()) {
-      if (hazard.planet !== planet.index || !deathBy(hazard, '', '')) continue;
+      if (hazard.planet !== planet.index || hazard.kind !== 'LAVA') continue;
       const distance = Math.max(0, distanceToHazard(hazard, up, planet.radius)) + 0.4;
       if (distance < clearance) clearance = distance;
       // Only jump over something that is there already.
-      if (step < 3 && distance < 1 && hazard.from <= match.clock) lowWall = true;
+      if (step < 3 && distance < 1.4 && hazard.from <= match.clock) lowWall = true;
     }
     for (const point of obstacles) {
       const distance = probe.distanceTo(point.pos);

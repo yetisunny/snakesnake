@@ -1,4 +1,4 @@
-import { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, type Vector3 } from 'three';
 import { clamp, easing } from '../sim/math';
 import { shakeCamera } from './riderView';
 
@@ -36,6 +36,12 @@ export class OrbitCamera {
 
   setDistance(distance: number): void {
     this.distance = distance;
+  }
+
+  /** Moves to the side of the arena that this position is on. */
+  faceFrom({ x, y, z }: Vector3): void {
+    this.theta = Math.atan2(x, z);
+    this.phi = clamp(Math.acos(y / Math.max(1, Math.hypot(x, y, z))), 0.15, Math.PI - 0.15);
   }
 
   /** As if someone dragged this far. */

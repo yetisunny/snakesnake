@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import type { Fighter } from '../config/fighters';
-import { ICE_GRIP, PAD_POWER } from '../config/hazards';
+import { SNAG_PACE } from '../config/ghosts';
 import { BOOST_SPEED } from '../config/powerUps';
 import {
   CAPTURE_FUEL,
@@ -11,7 +11,7 @@ import {
   MIDAIR_HOLD_DELAY,
 } from '../config/tuning';
 import { altitudeOver, nearestPlanet, type Arena, type Planet, type SpawnPoint } from './arena';
-import { standsOn, type Ground } from './hazards';
+import { NO_EFFECTS, type Effects } from './chaos';
 import { clamp, orthonormalize, safeNormalize } from './math';
 import type { Rules } from './rules';
 
@@ -23,6 +23,8 @@ export interface RiderInput {
   jetHeld: boolean;
   /** True only on the tick on which jump was pressed. */
   jumpPressed: boolean;
+  /** True only on the tick on which someone who is out wants to use their power. */
+  powerPressed: boolean;
 }
 
 export const NEUTRAL_INPUT: Readonly<RiderInput> = {
@@ -30,6 +32,7 @@ export const NEUTRAL_INPUT: Readonly<RiderInput> = {
   jumpHeld: false,
   jetHeld: false,
   jumpPressed: false,
+  powerPressed: false,
 };
 
 export type RiderEvent = { kind: 'jump' } | { kind: 'land' } | { kind: 'capture'; planet: Planet };
@@ -53,6 +56,8 @@ export class RiderState {
   steer = 0;
   /** Seconds of extra speed left. */
   boost = 0;
+  /** Seconds left of being slow, for a ghost that went through a trail. */
+  snag = 0;
   /** Seconds until each planet gives fuel for a capture again. */
   readonly captureCooldown: number[] = [];
 
@@ -72,6 +77,7 @@ export class RiderState {
     this.jetPrimed = false;
     this.steer = 0;
     this.boost = 0;
+    this.snag = 0;
     this.captureCooldown.length = 0;
     for (let i = 0; i < planetCount; i++) this.captureCooldown.push(0);
   }
@@ -81,8 +87,8 @@ export interface RiderWorld {
   arena: Arena;
   fighter: Fighter;
   fuelRule: Rules['fuel'];
-  /** What spectators have done to the ground. */
-  ground?: Ground;
+  /** What ghosts have done to everyone. */
+  effects?: Effects;
 }
 
 /**
@@ -97,23 +103,19 @@ export function stepRider(
   onEvent?: (event: RiderEvent) => void,
 ): void {
   const { fighter } = world;
-  rider.steer = input.steer;
+  const { grip, pace } = world.effects ?? NO_EFFECTS;
+  const hurry = (rider.boost > 0 ? BOOST_SPEED : 1) * (rider.snag > 0 ? SNAG_PACE : 1);
+  const speed = fighter.runSpeed * pace * hurry;
+  rider.steer = input.steer * Math.sign(grip);
   rider.boost = Math.max(0, rider.boost - dt);
+  rider.snag = Math.max(0, rider.snag - dt);
   for (let i = 0; i < rider.captureCooldown.length; i++) {
     rider.captureCooldown[i] = Math.max(0, rider.captureCooldown[i] - dt);
   }
 
-  const { radius } = world.arena.planets[rider.planet];
-  if (standsOn('PAD', rider, radius, world.ground)) {
-    // The root keeps light fighters from flying off into space.
-    leaveGround(rider, fighter, PAD_POWER * Math.sqrt(fighter.gravityScale));
-    onEvent?.({ kind: 'jump' });
-  }
-  const grip = standsOn('ICE', rider, radius, world.ground) ? ICE_GRIP : 1;
-
   if (input.jumpPressed) {
     if (rider.grounded) {
-      leaveGround(rider, fighter, fighter.jumpPower);
+      leaveGround(rider, speed, fighter.jumpPower);
       onEvent?.({ kind: 'jump' });
     } else {
       rider.jetPrimed = true;
@@ -123,26 +125,19 @@ export function stepRider(
   const heldInAir =
     !rider.grounded && input.jumpHeld && (rider.airTime >= MIDAIR_HOLD_DELAY || rider.jetPrimed);
   const thrusting = (input.jetHeld || heldInAir) && rider.fuel > 0;
-  if (rider.grounded && thrusting) leaveGround(rider, fighter, 4);
+  if (rider.grounded && thrusting) leaveGround(rider, speed, 4);
 
   if (input.steer !== 0) turn(rider, input.steer * grip * fighter.turnSpeed * dt);
-  if (rider.grounded) run(rider, dt, world);
-  else fly(rider, thrusting, dt, world, onEvent);
+  if (rider.grounded) run(rider, dt, speed, world);
+  else fly(rider, thrusting, dt, speed, world, onEvent);
 }
 
-function speedOf(rider: RiderState, fighter: Fighter): number {
-  return fighter.runSpeed * (rider.boost > 0 ? BOOST_SPEED : 1);
-}
-
-function leaveGround(rider: RiderState, fighter: Fighter, upwardSpeed: number): void {
+function leaveGround(rider: RiderState, speed: number, upwardSpeed: number): void {
   rider.grounded = false;
   rider.airTime = 0;
   rider.groundTime = 0;
   rider.jetPrimed = false;
-  rider.vel
-    .copy(rider.forward)
-    .multiplyScalar(speedOf(rider, fighter))
-    .addScaledVector(rider.up, upwardSpeed);
+  rider.vel.copy(rider.forward).multiplyScalar(speed).addScaledVector(rider.up, upwardSpeed);
 }
 
 /** Throws a rider up and in another direction. */
@@ -154,7 +149,7 @@ export function knock(
 ): void {
   rider.forward.lerp(direction, 0.7);
   orthonormalize(rider.up, rider.forward, rider.right);
-  leaveGround(rider, fighter, upwardSpeed);
+  leaveGround(rider, fighter.runSpeed, upwardSpeed);
 }
 
 function turn(rider: RiderState, angle: number): void {
@@ -165,9 +160,13 @@ function turn(rider: RiderState, angle: number): void {
 const scratch = new Vector3();
 
 /** Moves along the great circle ahead of the rider. */
-function run(rider: RiderState, dt: number, { arena, fighter, fuelRule }: RiderWorld): void {
+function run(
+  rider: RiderState,
+  dt: number,
+  speed: number,
+  { arena, fighter, fuelRule }: RiderWorld,
+): void {
   const planet = arena.planets[rider.planet];
-  const speed = speedOf(rider, fighter);
   const angle = (speed * dt) / planet.radius;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
@@ -194,7 +193,8 @@ function fly(
   rider: RiderState,
   thrusting: boolean,
   dt: number,
-  { arena, fighter }: RiderWorld,
+  speed: number,
+  { arena, fighter, effects = NO_EFFECTS }: RiderWorld,
   onEvent?: (event: RiderEvent) => void,
 ): void {
   rider.airTime += dt;
@@ -202,7 +202,7 @@ function fly(
   // Steering in the air bends the sideways velocity towards where the rider is facing.
   const climb = rider.vel.dot(rider.up);
   tangent.copy(rider.vel).addScaledVector(rider.up, -climb);
-  wanted.copy(rider.forward).multiplyScalar(speedOf(rider, fighter));
+  wanted.copy(rider.forward).multiplyScalar(speed);
   rider.vel.copy(tangent.lerp(wanted, Math.min(1, dt * 4.2))).addScaledVector(rider.up, climb);
 
   // Every planet pulls, weaker with the square of the distance.
@@ -213,7 +213,7 @@ function fly(
   for (const planet of arena.planets) {
     const toPlanet = scratch.subVectors(planet.center, rider.pos);
     const ratio = planet.radius / Math.max(planet.radius, toPlanet.length());
-    const pull = planet.gravity * fighter.gravityScale * ratio * ratio;
+    const pull = planet.gravity * fighter.gravityScale * effects.gravity * ratio * ratio;
     gravity.addScaledVector(safeNormalize(toPlanet, 0, -1, 0), pull);
     if (planet.index === rider.planet) currentPull = pull;
     if (pull > strongestPull) {
@@ -257,19 +257,19 @@ function fly(
   const below = nearestPlanet(arena, rider.pos);
   rider.altitude = Math.max(0, altitudeOver(below, rider.pos));
   if (rider.altitude === 0) {
-    land(rider, below, fighter);
+    land(rider, below, speed);
     onEvent?.({ kind: 'land' });
   }
 }
 
-function land(rider: RiderState, planet: Planet, fighter: Fighter): void {
+function land(rider: RiderState, planet: Planet, speed: number): void {
   rider.planet = planet.index;
   safeNormalize(rider.up.subVectors(rider.pos, planet.center));
   rider.pos.copy(planet.center).addScaledVector(rider.up, planet.radius);
   tangent.copy(rider.vel).addScaledVector(rider.up, -rider.vel.dot(rider.up));
   if (tangent.lengthSq() > 0.25) rider.forward.copy(tangent);
   orthonormalize(rider.up, rider.forward, rider.right);
-  rider.vel.copy(rider.forward).multiplyScalar(speedOf(rider, fighter));
+  rider.vel.copy(rider.forward).multiplyScalar(speed);
   rider.grounded = true;
   rider.thrusting = false;
   rider.airTime = 0;
