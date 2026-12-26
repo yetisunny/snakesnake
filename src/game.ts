@@ -17,9 +17,11 @@ import { GraphicsSetting } from './render/graphicsSetting';
 import { MatchScene } from './render/matchScene';
 import { CameraFlight } from './render/cameraFlight';
 import { OrbitCamera } from './render/orbitCamera';
+import { Overhead } from './render/overhead';
 import type { Quality } from './render/quality';
 import { Stage, type Viewport } from './render/stage';
 import { BotController } from './sim/bot';
+import type { Entrant } from './sim/entrant';
 import { LocalMatch, type Controller } from './sim/localMatch';
 import type { Match, MatchEvent } from './sim/match';
 import { ChaosBanner } from './ui/chaosBanner';
@@ -69,6 +71,7 @@ export class Game {
   private readonly keyboard = new Keyboard();
   private readonly touch = new TouchControls(this.screen);
   private readonly orbit = new OrbitCamera(this.screen);
+  private readonly overhead = new Overhead();
   /** One for each part of the screen. */
   private flights: CameraFlight[] = [];
   /** Whether the last frame showed the whole arena during a match. */
@@ -267,7 +270,9 @@ export class Game {
     this.showArena();
     this.paused = false;
     this.wholeArena = false;
-    this.scene = new MatchScene(match, this.effects, this.graphics.quality);
+    this.scene = new MatchScene(match, this.effects, this.graphics.quality, (slot, sound) => {
+      this.sound.crash(sound, this.mySlots.includes(slot));
+    });
     this.stage.scene.add(this.scene.object);
     match.onEvent = (event) => {
       this.react(event);
@@ -353,9 +358,11 @@ export class Game {
     const index = this.mySlots.indexOf(slot);
     if (index < 0) return;
     const { area } = this.viewports.at(index) ?? { area: FULL_SCREEN };
-    const seconds = this.scene?.crashSeconds(slot) ?? 0;
-    if (this.crashes.inWorld) this.deathScreen.caption(slot, area, cause, seconds);
-    else this.deathScreen.play(slot, area, cause);
+    if (this.crashes.inWorld && this.scene) {
+      const { word, delay } = this.scene.crashText(slot);
+      const seconds = this.scene.crashSeconds(slot);
+      this.deathScreen.caption(slot, area, { word, delay, cause, seconds });
+    } else this.deathScreen.play(slot, area, cause);
     this.padFor(slot)?.rumble(0.8, 350);
   }
 
@@ -421,6 +428,35 @@ export class Game {
     });
   }
 
+  /** Whom the camera around the arena can hang above. */
+  private get watchable(): Entrant[] {
+    const { match, mySlots } = this;
+    if (!match) return [];
+    const mine = match.entrants.filter(({ slot, riding }) => riding && mySlots.includes(slot));
+    if (!this.wholeArena || mine.length === 0) return match.survivors;
+    // Together at one screen, people want to see everyone.
+    return mine.length === 1 ? mine : [];
+  }
+
+  private updateOrbit(dt: number): void {
+    const { match, scene, orbit, overhead, mySlots } = this;
+    const shown = match !== null && (this.seesArena || mySlots.some((s) => this.isWaiting(s)));
+    if (shown && !this.sawArena) {
+      // Starts near where someone crashed.
+      const camera = scene?.camera(mySlots[0]);
+      if (camera) orbit.faceFrom(camera.position);
+      overhead.stop();
+      orbit.watch();
+    }
+    this.sawArena = shown;
+    if (shown) overhead.choose(this.watchable, match.entrant(mySlots[0]));
+    const watching = shown && overhead.update(dt, match.arena);
+    orbit.update(dt, scene?.shake ?? 0, watching ? overhead : null);
+    if (this.seesArena && match) {
+      setText(byId('cam-label'), watching && !orbit.isTaken ? (overhead.name ?? '') : 'System');
+    }
+  }
+
   /** The viewports, but with smooth flights between the cameras. */
   private fly(dt: number): Viewport[] {
     const { viewports } = this;
@@ -433,8 +469,17 @@ export class Game {
     });
   }
 
-  private toggleWholeArena(): void {
+  /** For someone who is out, on to the next rider. */
+  private switchView(): void {
+    const [slot] = this.mySlots;
+    if (this.mySlots.length === 1 && this.isWaiting(slot)) {
+      if (this.orbit.isTaken) this.flights[0]?.restart();
+      else this.overhead.next(this.watchable);
+      this.orbit.watch();
+      return;
+    }
     this.wholeArena = !this.wholeArena;
+    this.orbit.watch();
     this.orbit.setDistance(ARENAS[this.lobby.arena].orbitDistance);
     this.updateView();
   }
@@ -531,7 +576,7 @@ export class Game {
         this.openSoundPanel();
         this.padFocus.show(byId('sound-dialog'));
         return;
-      } else if (pad.wasPressed('y') && this.canSwitchView) this.toggleWholeArena();
+      } else if (pad.wasPressed('y') && this.canSwitchView) this.switchView();
     }
   }
 
@@ -624,12 +669,7 @@ export class Game {
     this.updateGhostCards();
     this.chaosBanner.update(match);
     keepScreenOn(match !== null || this.lan.state.view !== 'idle');
-    // Someone who crashed rises straight up from where it happened.
-    const rises = scene !== null && this.seesArena;
-    const camera = rises && !this.sawArena ? scene.camera(this.mySlots[0]) : undefined;
-    if (camera) this.orbit.faceFrom(camera.position);
-    this.sawArena = rises;
-    this.orbit.update(scene?.shake ?? 0);
+    this.updateOrbit(dt);
     this.effects.update(dt);
     this.stage.render(dt, this.fly(dt));
   };
@@ -661,7 +701,7 @@ export class Game {
       this.exitMatch();
     });
     onClick('btn-cam', () => {
-      this.toggleWholeArena();
+      this.switchView();
     });
     onClick('btn-touch-toggle', () => {
       this.touch.nextMode();
@@ -697,7 +737,7 @@ export class Game {
     if (!this.match) return;
     switch (code) {
       case 'KeyV':
-        this.toggleWholeArena();
+        this.switchView();
         break;
       case 'KeyR':
         this.nextRound();

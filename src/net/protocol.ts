@@ -1,6 +1,7 @@
 import { isArenaKey } from '../config/arenas';
 import { FIGHTERS } from '../config/fighters';
 import { AWARD_KINDS, MAX_AWARDS } from '../config/awards';
+import { CRASH_ACTS } from '../config/crashes';
 import { CHAOS_KINDS } from '../config/ghosts';
 import { HAZARD_KINDS, MAX_HAZARDS } from '../config/hazards';
 import { MAX_PLAYERS } from '../config/players';
@@ -203,7 +204,7 @@ const isSharedEvent = isTagged<'kind', SharedEvent>('kind', {
   ghost: { slot: isSlot },
   snag: { slot: isSlot },
   revive: { slot: isSlot },
-  crash: { slot: isSlot, by: isNullOr(isSlot), text: isString },
+  crash: { slot: isSlot, by: isNullOr(isSlot), text: isString, act: isIndex(CRASH_ACTS) },
   finish: {
     winner: isNullOr(isSlot),
     text: isString,

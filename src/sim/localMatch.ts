@@ -36,6 +36,7 @@ import {
   SLOW_MOTION_SPEED,
   TICK,
 } from '../config/tuning';
+import { CRASH_ACTS } from '../config/crashes';
 import { touchTrail } from './collision';
 import type { ChaosSetup } from './chaos';
 import { PATHS, type Entrant } from './entrant';
@@ -70,6 +71,14 @@ interface Runtime {
   /** State at the previous tick, to draw positions in between. */
   previous: { pos: Vector3; up: Vector3; forward: Vector3 };
   calloutCooldown: number;
+}
+
+/** Goes on in the next round, so that all of them are seen once before any comes back. */
+let upcomingActs: number[] = [];
+
+function nextAct(): number {
+  if (upcomingActs.length === 0) upcomingActs = shuffled([...Array(CRASH_ACTS).keys()]);
+  return upcomingActs.pop() ?? 0;
 }
 
 const anchor = new Vector3();
@@ -383,7 +392,7 @@ export class LocalMatch extends Match {
       this.stats.crashed(victim.slot, this.clock);
       if (own) this.stats.add('SELF', victim.slot);
       if (haunted && by !== null && this.entrant(by)?.ghost) this.stats.add('GHOST', by);
-      this.onEvent({ kind: 'crash', slot: victim.slot, by, text });
+      this.onEvent({ kind: 'crash', slot: victim.slot, by, text, act: nextAct() });
     }
 
     const { survivors } = this;

@@ -1,6 +1,7 @@
 import { Vector3, type Object3D } from 'three';
 import { nearestPlanet, type Arena } from '../../sim/arena';
-import { clamp, shuffled } from '../../sim/math';
+import { clamp } from '../../sim/math';
+import type { CrashSound } from '../../audio/crashSounds';
 import type { Effects } from '../effects';
 import type { FighterRig } from '../fighterRig';
 import { ANIMAL_ACTS } from './animalActs';
@@ -12,6 +13,7 @@ import { GROUND_ACTS } from './groundActs';
 import { HOUSE_ACTS } from './houseActs';
 import { KITCHEN_ACTS } from './kitchenActs';
 import { MAGIC_ACTS } from './magicActs';
+import { PROGRAM } from './program';
 import { giveBack, stockShelf, takeProp, type PropName, type Props } from './props';
 import { MIDDLE, pose, type CrashAct, type Scenery, type Story } from './scenery';
 import { SKY_ACTS } from './skyActs';
@@ -36,9 +38,6 @@ export const ACTS: readonly CrashAct[] = [
   ...ZOO_ACTS,
 ];
 
-/** Shared by everyone, so that all of them are seen once before any comes back. */
-let upcoming: CrashAct[] = [];
-
 const world = new Vector3();
 const up = new Vector3();
 
@@ -52,6 +51,8 @@ export class CrashShow {
   private story: Story | null = null;
   private time = 0;
   private told = 0;
+  /** How many of its sounds have played. They are in order. */
+  private heard = 0;
   private planetRadius = 1;
 
   constructor(
@@ -59,6 +60,8 @@ export class CrashShow {
     private readonly arena: Arena,
     effects: Effects,
     color: number,
+    /** Runs at the moment on which something should be heard. */
+    private readonly onSound: (sound: CrashSound) => void = () => undefined,
   ) {
     stockShelf();
     this.rest = [rig.body, ...rig.body.children, rig.hatStand].map((object) => ({
@@ -93,6 +96,14 @@ export class CrashShow {
     return HIT_SECONDS + (this.act?.seconds ?? 0);
   }
 
+  /** What to write below it, and after how many seconds. */
+  get text(): { word: string; delay: number } {
+    const { act } = this;
+    if (!act) return { word: '', delay: 0 };
+    const { word, at } = PROGRAM[act.name];
+    return { word, delay: HIT_SECONDS + at * act.seconds };
+  }
+
   /** From 0 to 1. */
   get progress(): number {
     return clamp(this.time / this.duration, 0, 1);
@@ -104,7 +115,7 @@ export class CrashShow {
   }
 
   /** The rig has to stand where the crash was. */
-  start(act = nextAct()): void {
+  start(act: CrashAct): void {
     this.stop();
     const { root, body } = this.rig;
     const planet = nearestPlanet(this.arena, root.position);
@@ -116,6 +127,7 @@ export class CrashShow {
     this.act = act;
     this.time = 0;
     this.told = 0;
+    this.heard = 0;
   }
 
   update(dt: number): void {
@@ -141,6 +153,10 @@ export class CrashShow {
     }
     const now = storyAt((this.time - HIT_SECONDS) / act.seconds);
     this.story(now, (now - this.told) * act.seconds);
+    const { sounds } = PROGRAM[act.name];
+    while (this.heard < sounds.length && sounds[this.heard][0] <= now) {
+      this.onSound(sounds[this.heard++][1]);
+    }
     this.told = now;
   }
 
@@ -169,9 +185,4 @@ export class CrashShow {
     });
     return prop;
   }
-}
-
-function nextAct(): CrashAct {
-  if (upcoming.length === 0) upcoming = shuffled(ACTS);
-  return upcoming.pop() ?? ACTS[0];
 }

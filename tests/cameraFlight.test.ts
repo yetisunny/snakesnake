@@ -37,6 +37,16 @@ describe('CameraFlight', () => {
     expect(back.distanceTo(halfway)).toBeLessThan(0.1);
   });
 
+  it('also flies when the same camera is about to jump', () => {
+    const flight = new CameraFlight();
+    const view = viewAt(0, 30, 1, 62);
+    flight.follow(view, 0.016);
+    view.camera.position.set(0, -80, 0);
+    flight.restart();
+    expect(flight.follow(view, 0.001).camera.position.y).toBeGreaterThan(29);
+    expect(flight.follow(view, 1)).toBe(view);
+  });
+
   it('jumps after a cut', () => {
     const flight = new CameraFlight();
     flight.follow(near, 0.016);

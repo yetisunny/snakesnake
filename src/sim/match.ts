@@ -50,7 +50,8 @@ export type MatchEvent =
   | { kind: 'snag'; slot: number }
   | { kind: 'revive'; slot: number }
   | { kind: 'chaos'; chaos: ChaosSetup }
-  | { kind: 'crash'; slot: number; by: number | null; text: string }
+  /** `act` is the number of the animation, so that everyone sees the same. */
+  | { kind: 'crash'; slot: number; by: number | null; text: string; act: number }
   | { kind: 'finish'; winner: number | null; text: string; awards: Award[] }
   | { kind: 'over' };
 

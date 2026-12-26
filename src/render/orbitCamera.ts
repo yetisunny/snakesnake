@@ -1,15 +1,27 @@
-import { PerspectiveCamera, type Vector3 } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { clamp, easing } from '../sim/math';
+import type { Overhead } from './overhead';
 import { shakeCamera } from './riderView';
 
 const MIN_DISTANCE = 30;
 const MAX_DISTANCE = 260;
 
-/** A camera around the whole arena. Drag to turn it, scroll or pinch to zoom. */
+/** How fast it moves away from a rider, once someone turns or zooms. */
+const LEAVE_SPEED = 4;
+const look = new Vector3();
+const up = new Vector3();
+
+/** A camera around the whole arena, or above one rider until someone takes over. Drag to turn it, scroll or pinch to zoom. */
 export class OrbitCamera {
   readonly camera = new PerspectiveCamera(45, 1, 0.1, 520);
   /** Set to false while a rider's camera is on screen, so that touches steer instead. */
   enabled = true;
+  /** 1 is right above a rider, and 0 is around the whole arena. */
+  private near = 0;
+  /** Whether someone turned or zoomed since `watch`. */
+  private taken = false;
+  /** The last view above a rider. */
+  private readonly above = { position: new Vector3(), focus: new Vector3(), top: new Vector3() };
   private theta = 0.6;
   private phi = 1.15;
   private distance = 78;
@@ -28,7 +40,9 @@ export class OrbitCamera {
     screen.addEventListener(
       'wheel',
       (event) => {
-        if (this.enabled) this.zoomBy(event.deltaY * 0.05);
+        if (!this.enabled) return;
+        this.taken = true;
+        this.zoomBy(event.deltaY * 0.05);
       },
       { passive: true },
     );
@@ -36,6 +50,15 @@ export class OrbitCamera {
 
   setDistance(distance: number): void {
     this.distance = distance;
+  }
+
+  /** Starts out above a rider again. */
+  watch(): void {
+    this.taken = false;
+  }
+
+  get isTaken(): boolean {
+    return this.taken;
   }
 
   /** Moves to the side of the arena that this position is on. */
@@ -56,10 +79,28 @@ export class OrbitCamera {
     this.distance += (restDistance - this.distance) * easing(6, dt);
   }
 
-  update(shake: number): void {
-    this.camera.position.setFromSphericalCoords(this.distance, this.phi, this.theta);
-    shakeCamera(this.camera, shake);
-    this.camera.lookAt(0, 0, 0);
+  /** `overhead` is null when there is nobody to watch. */
+  update(dt: number, shake: number, overhead: Overhead | null): void {
+    const { camera } = this;
+    const watching = overhead !== null && !this.taken;
+    if (watching) {
+      this.near = 1;
+      this.faceFrom(overhead.position);
+    } else {
+      this.near *= 1 - easing(LEAVE_SPEED, dt);
+      if (this.near < 0.001) this.near = 0;
+    }
+    if (watching) {
+      this.above.position.copy(overhead.position);
+      this.above.focus.copy(overhead.focus);
+      this.above.top.copy(overhead.top);
+    }
+    camera.position
+      .setFromSphericalCoords(this.distance, this.phi, this.theta)
+      .lerp(this.above.position, this.near);
+    shakeCamera(camera, shake);
+    camera.up.copy(up.set(0, 1, 0).lerp(this.above.top, this.near).normalize());
+    camera.lookAt(look.copy(this.above.focus).multiplyScalar(this.near));
   }
 
   private readonly drag = (event: PointerEvent): void => {
@@ -70,6 +111,7 @@ export class OrbitCamera {
     const dy = event.clientY - pointer.y;
     pointer.x = event.clientX;
     pointer.y = event.clientY;
+    if (dx !== 0 || dy !== 0) this.taken = true;
     if (this.pointers.size === 1) {
       this.turn(dx, dy);
     } else {

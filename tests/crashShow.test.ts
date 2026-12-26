@@ -1,6 +1,8 @@
 import { Vector3, type Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FIGHTERS } from '../src/config/fighters';
+import { CRASH_ACTS } from '../src/config/crashes';
+import { PROGRAM } from '../src/render/crashes/program';
 import { ACTS, CrashShow } from '../src/render/crashes/show';
 import { Effects } from '../src/render/effects';
 import { buildFighterRig, type FighterRig } from '../src/render/fighterRig';
@@ -29,9 +31,29 @@ function crashSite(fighter = 0, height = 0) {
 
 describe('CrashShow', () => {
   it('has many crashes, none of which takes too long', () => {
-    expect(ACTS.length).toBe(88);
+    expect(ACTS.length).toBe(CRASH_ACTS);
     expect(new Set(ACTS.map(({ name }) => name)).size).toBe(ACTS.length);
     for (const { seconds } of ACTS) expect(seconds).toBeLessThanOrEqual(2.5);
+  });
+
+  it('has a word for every crash, and plays each of its sounds once', () => {
+    expect(Object.keys(PROGRAM).sort()).toEqual(ACTS.map(({ name }) => name).sort());
+    const arena = createArena('MEDIUM');
+    const rig = buildFighterRig(FIGHTERS[0].id, 0xffffff);
+    rig.root.position.copy(arena.planets[0].center);
+    rig.root.position.y += arena.planets[0].radius;
+    const heard: string[] = [];
+    const show = new CrashShow(rig, arena, new Effects(), 0xffffff, (sound) => heard.push(sound));
+    for (const act of ACTS) {
+      heard.length = 0;
+      show.start(act);
+      const { word, delay } = show.text;
+      expect(word.length, act.name).toBeLessThanOrEqual(24);
+      expect(delay).toBeLessThan(show.duration - 0.35);
+      while (show.playing) show.update(STEP);
+      const { sounds } = PROGRAM[act.name];
+      expect(heard, act.name).toEqual(sounds.map(([, sound]) => sound));
+    }
   });
 
   it('puts every fighter back together, also when it is cut short', () => {

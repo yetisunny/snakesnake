@@ -1,4 +1,5 @@
 import { Color, Group, Vector3 } from 'three';
+import type { CrashSound } from '../audio/crashSounds';
 import { CHAOS } from '../config/ghosts';
 import { METEOR_RADIUS } from '../config/hazards';
 import { PLAYER_COLORS } from '../config/players';
@@ -59,13 +60,16 @@ export class MatchScene {
     private readonly match: Match,
     private readonly effects: Effects,
     quality: Quality,
+    onCrashSound: (slot: number, sound: CrashSound) => void,
   ) {
     this.items = new ItemViews(match, quality);
     this.hazards = new HazardViews(match);
     this.object.add(this.items.object, this.hazards.object);
     for (const entrant of match.entrants) {
       const color = PLAYER_COLORS[entrant.slot].hex;
-      const rider = new RiderView(entrant, match.arena, color, effects);
+      const rider = new RiderView(entrant, match.arena, color, effects, (sound) => {
+        onCrashSound(entrant.slot, sound);
+      });
       const trails = entrant.paths.map((path, i) => {
         const paint = i === PATHS.GHOST ? new Color(color).lerp(WHITE, 0.55).getHex() : color;
         return new TrailMesh(path, match.arena, paint, quality);
@@ -86,6 +90,10 @@ export class MatchScene {
   /** How long the crash of this rider takes to watch. */
   crashSeconds(slot: number): number {
     return this.actors.get(slot)?.rider.crashSeconds ?? 0;
+  }
+
+  crashText(slot: number): { word: string; delay: number } {
+    return this.actors.get(slot)?.rider.crashText ?? { word: '', delay: 0 };
   }
 
   setQuality(quality: Quality): void {
@@ -131,7 +139,7 @@ export class MatchScene {
         this.effects.ring(pos, up, color);
         break;
       case 'crash':
-        rider.crash(this.crashStyle);
+        rider.crash(this.crashStyle, event.act);
         actor.graves
           .find(({ used }) => !used)
           ?.place(

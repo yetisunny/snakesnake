@@ -15,7 +15,8 @@ import {
 import { nearestPlanet, type Arena } from '../sim/arena';
 import { easing, safeNormalize } from '../sim/math';
 import type { Entrant } from '../sim/entrant';
-import { CrashShow } from './crashes/show';
+import type { CrashSound } from '../audio/crashSounds';
+import { ACTS, CrashShow } from './crashes/show';
 import { smooth } from './crashes/timing';
 import type { Effects } from './effects';
 import { FighterAnimation } from './fighterAnimation';
@@ -94,6 +95,7 @@ export class RiderView {
     private readonly arena: Arena,
     color: number,
     effects: Effects,
+    onCrashSound: (sound: CrashSound) => void,
   ) {
     this.rig = buildFighterRig(entrant.fighter.id, color);
     this.ghost = buildGhostRig(entrant.fighter.id, color);
@@ -103,7 +105,7 @@ export class RiderView {
       this.rig.hatStand.add(buildHat(entrant.hat));
       this.ghost.hatStand.add(buildHat(entrant.hat));
     }
-    this.show = new CrashShow(this.rig, arena, effects, color);
+    this.show = new CrashShow(this.rig, arena, effects, color, onCrashSound);
     this.animation = new FighterAnimation(this.rig);
     const line = new BufferGeometry().setAttribute(
       'position',
@@ -130,15 +132,15 @@ export class RiderView {
     this.animation.squash = amount;
   }
 
-  /** Only for show: the rider is already out. */
-  crash(style: CrashStyle): void {
+  /** Only for show: the rider is already out. `act` is one of ACTS. */
+  crash(style: CrashStyle, act: number): void {
     if (style === 'FLAT') {
       this.fall = { style: FALLS[Math.floor(Math.random() * FALLS.length)], seconds: 0 };
     } else {
       this.standUp();
       this.rig.setOpacity(1);
       this.ghost.object.visible = false;
-      this.show.start();
+      this.show.start(ACTS[act]);
       this.filming = style === 'FILM';
       this.filmStart.position.copy(this.cameraPosition);
       this.filmStart.target.copy(this.cameraTarget);
@@ -180,6 +182,11 @@ export class RiderView {
   /** How long a crash takes to watch. */
   get crashSeconds(): number {
     return this.show.duration;
+  }
+
+  /** What to write below it, and after how many seconds. */
+  get crashText() {
+    return this.show.text;
   }
 
   dispose(): void {

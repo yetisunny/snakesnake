@@ -11,6 +11,7 @@ const whole = new Quaternion();
 export class CameraFlight {
   private readonly camera = new PerspectiveCamera(45, 1, 0.1, 520);
   private target: PerspectiveCamera | null = null;
+  private restarted = false;
   /** From 0 to 1. */
   private progress = 1;
   /** What was on screen last, and where the flight began. */
@@ -22,10 +23,16 @@ export class CameraFlight {
     this.target = null;
   }
 
+  /** The camera is about to jump: fly to its new place as well. */
+  restart(): void {
+    this.restarted = true;
+  }
+
   /** What to show in this frame, on the way to what `goal` shows. */
   follow(goal: Viewport, dt: number): Viewport {
     const { shown, from } = this;
-    if (goal.camera !== this.target) {
+    if (goal.camera !== this.target || this.restarted) {
+      this.restarted = false;
       this.progress = this.target ? 0 : 1;
       this.target = goal.camera;
       from.position.copy(shown.position);

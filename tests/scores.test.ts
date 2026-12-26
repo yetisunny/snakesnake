@@ -8,6 +8,7 @@ const crash = (slot: number, by: number | null = null): MatchEvent => ({
   slot,
   by,
   text: '',
+  act: 0,
 });
 const finish = (winner: number | null): MatchEvent => ({
   kind: 'finish',

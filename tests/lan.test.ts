@@ -277,7 +277,7 @@ describe('LAN match', () => {
     await world.run(3);
     const guest = match.entrants[1];
     guest.crash(match.clock);
-    match.onEvent({ kind: 'crash', slot: 1, by: null, text: 'Out' });
+    match.onEvent({ kind: 'crash', slot: 1, by: null, text: 'Out', act: 0 });
     guest.since -= GHOST_CHARGE_SECONDS;
     await world.run(0.5);
     const mine = world.guestMatch?.entrant(1);

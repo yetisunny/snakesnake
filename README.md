@@ -49,7 +49,8 @@ The host's device runs the match. Guests send their input and get back positions
 - **Without internet**, two devices on the same Wi-Fi can connect by exchanging codes. The page must already be open on both.
 - To use your own introduction server, build with `VITE_PEER_SERVER=https://your-server/path`.
 - Power-ups are decided by the host. Guests get them as events, and their effect on a rider as part of its state.
-- What happens to a body after a crash is in `src/render/crashes`. All of them follow the rhythm in `timing.ts`, and `src/render/grave.ts` marks the spot. The flat death screens are in `src/ui/deathScreen.ts`; a button in the settings switches between them.
+- Whoever is out watches a rider from above (`src/render/overhead.ts`): `V` goes to the next one, and dragging or zooming shows the whole arena.
+- What happens to a body after a crash is in `src/render/crashes`. All of them follow the rhythm in `timing.ts`, and `src/render/grave.ts` marks the spot. `program.ts` has the word and the sounds for each, and `src/audio/crashSounds.ts` those sounds. Add one? Then also raise the number in `src/config/crashes.ts`. The flat death screens are in `src/ui/deathScreen.ts`; a button in the settings switches between them.
 - Silly prizes after a round are in `src/config/awards.ts`, and `src/sim/roundStats.ts` counts for them.
 - Whoever is out may choose once, after six seconds: ride on as a ghost, or do one big thing to
   everyone. A ghost that goes through a trail is slow for a moment. `src/config/ghosts.ts` has the numbers, `src/sim/entrant.ts` the states, `src/sim/chaos.ts`

@@ -16,6 +16,12 @@
   justify-content: flex-end;
   padding-bottom: max(4%, var(--sab));
 }
+.death-caption .death-word {
+  font-size: min(2.6rem, 8cqmin, calc(120cqw / var(--length)));
+}
+.death-caption .death-word span {
+  animation-delay: calc(var(--word-delay) + var(--index) * 0.02s);
+}
 .death-word {
   position: relative;
   display: flex;

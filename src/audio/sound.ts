@@ -1,29 +1,13 @@
 import type { MatchEvent } from '../sim/match';
+import { CRASH_SOUNDS, type CrashSound } from './crashSounds';
 import { createFade } from './fade';
 import { Music } from './music';
 import { loadSoundSettings, saveSoundSettings, type SoundSettings } from './soundSettings';
+import { NOTES, type Puff, type Tone } from './tone';
 
-interface Tone {
-  frequency: number;
-  seconds: number;
-  type?: 'sine' | 'triangle';
-  volume?: number;
-  delay?: number;
-  /** Glides to this frequency. */
-  to?: number;
-}
-
-/** A soft burst of noise, for whatever breaks or lands. */
-interface Puff {
-  seconds: number;
-  volume: number;
-  /** Everything above this frequency is taken out. */
-  below: number;
-  delay?: number;
-}
-
-/** Tones that sound good together in any order, as several events often happen at once. */
-const NOTES = { C4: 261.6, E4: 329.6, G4: 392, A4: 440, C5: 523.3, E5: 659.3, G5: 784, C6: 1046.5 };
+/** What belongs to a crash is only a bit of flavour, and even less for those of others. */
+const CRASH_VOLUME = 0.35;
+const FAR_CRASH_VOLUME = 0.1;
 /** Sharp edges above this frequency are what makes a sound harsh. */
 const BRIGHTEST = 2600;
 
@@ -83,6 +67,42 @@ export class Sound {
     });
   }
 
+  /** Two feet on the ground. Always the same thump, but never with quite the same weight. */
+  private landing(): void {
+    const weight = between(0.82, 1.18);
+    // Heavier is lower, and lasts a little longer.
+    const pitch = between(0.94, 1.06) / Math.sqrt(weight);
+    const seconds = 0.12 * weight * between(0.92, 1.12);
+    this.play(
+      { frequency: 120 * pitch, seconds, volume: 0.12 * weight, to: 62 * pitch },
+      // The meat: a low body under it, sometimes more and sometimes less.
+      { frequency: 74 * pitch, seconds: seconds * 1.5, volume: between(0.02, 0.07), to: 44 },
+    );
+    this.puff({
+      seconds: between(0.07, 0.13),
+      volume: between(0.05, 0.11) * weight,
+      below: between(420, 820) * pitch,
+    });
+    // One foot is a bit later than the other.
+    const delay = between(0.025, 0.055);
+    this.play({
+      frequency: 100 * pitch,
+      seconds: 0.07,
+      volume: between(0.01, 0.04),
+      delay,
+      to: 58,
+    });
+  }
+
+  /** What belongs to the crash that is playing on the planet. */
+  crash(name: CrashSound, mine: boolean): void {
+    const { tones = [], puffs = [] }: { tones?: readonly Tone[]; puffs?: readonly Puff[] } =
+      CRASH_SOUNDS[name];
+    const loud = mine ? CRASH_VOLUME : FAR_CRASH_VOLUME;
+    this.play(...tones.map((tone) => ({ ...tone, volume: (tone.volume ?? 0.08) * loud })));
+    for (const puff of puffs) this.puff({ ...puff, volume: puff.volume * loud });
+  }
+
   /** A tiny boing over a trail, and a soft whoosh under one. */
   private pass(how: 'over' | 'under' | null): void {
     const pitch = between(0.92, 1.1);
@@ -127,7 +147,7 @@ export class Sound {
         this.play({ frequency: 240, seconds: 0.17, volume: 0.08, to: 430 });
         break;
       case 'land':
-        this.play({ frequency: 120, seconds: 0.12, volume: 0.12, to: 62 });
+        this.landing();
         break;
       case 'capture':
         this.play(

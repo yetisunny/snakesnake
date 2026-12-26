@@ -13,6 +13,14 @@ interface DeathStyle {
   pieces: Readonly<Record<string, number>>;
 }
 
+/** The text with a crash, which lasts for `seconds`. The word comes after `delay` seconds. */
+export interface Caption {
+  word: string;
+  delay: number;
+  cause: string;
+  seconds: number;
+}
+
 /** death.css says how each of these moves. */
 const STYLES: readonly DeathStyle[] = [
   { name: 'splat', words: ['SPLAT!', 'SPLOOSH!'], pieces: { blob: 14 } },
@@ -78,10 +86,12 @@ export class DeathScreen {
   }
 
   /** Only says what happened, below a crash that plays out on the planet. */
-  caption(slot: number, area: Viewport['area'], cause: string, seconds: number): void {
+  caption(slot: number, area: Viewport['area'], text: Caption): void {
+    const { word, delay, cause, seconds } = text;
     const panel = createPanel(slot, area, 'caption');
     panel.style.setProperty('--death-time', `${seconds}s`);
-    panel.append(createCause(cause));
+    panel.style.setProperty('--word-delay', `${delay}s`);
+    panel.append(createWord(word), createCause(cause));
     this.show(panel, slot, seconds * 1000);
   }
 
