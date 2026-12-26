@@ -5,8 +5,8 @@
   gap: 24px;
 }
 #lan-panel.party .lan-qr-thumb {
-  width: clamp(120px, 24vh, 260px);
-  height: clamp(120px, 24vh, 260px);
+  width: 160px;
+  height: 160px;
 }
 #lan-panel.party .lan-code-box {
   height: auto;
@@ -21,16 +21,8 @@
   color: var(--text-2);
 }
 
-/* Everyone picks a fighter on their own phone, so the large card would only take up space. */
-.party-screen .hero,
 .party-screen #btn-touch-toggle {
   display: none;
-}
-.party-screen .fighter-picker {
-  display: block;
-}
-.party-screen .roster {
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
 }
 
 /* On a phone, joining comes first. */

@@ -10,6 +10,7 @@ import {
   MeshLambertMaterial,
   MeshStandardMaterial,
   ShaderMaterial,
+  Vector2,
   Vector3,
   type BufferGeometry,
   type Material,
@@ -19,8 +20,14 @@ import type { Quality } from './quality';
 
 /** Radius of a crater floor, relative to the planet's. */
 const CRATER_DEPTH = 0.985;
-/** Stays below the camera, which hangs about 7 above the ground. */
 const ATMOSPHERE_HEIGHT = 3.2;
+/**
+ * A glow fades out for a camera this close to it, or it would fill the screen from the inside.
+ * Less than the space above the glow of the planet someone runs on.
+ */
+const ATMOSPHERE_FADE = 5;
+/** Lines of a gravity shell fade in between these distances from the camera. */
+const SHELL_FADE = [4, 12] as const;
 
 type Overlay = Mesh<BufferGeometry, Material>;
 type Grid = Mesh<BufferGeometry, MeshBasicMaterial>;
@@ -164,12 +171,29 @@ function createGrid(surface: Mesh, { atmosphere }: PlanetConfig): Grid {
 function createGravityShell({ radius }: PlanetConfig): Overlay {
   return new Mesh(
     new IcosahedronGeometry(radius + 8, 2),
-    new MeshBasicMaterial({
-      color: 0x7dd3fc,
+    new ShaderMaterial({
       wireframe: true,
       transparent: true,
-      opacity: 0.065,
       depthWrite: false,
+      uniforms: {
+        tint: { value: new Color(0x7dd3fc) },
+        fade: { value: new Vector2(...SHELL_FADE) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vToCamera;
+        void main() {
+          vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+          vToCamera = -viewPosition.xyz;
+          gl_Position = projectionMatrix * viewPosition;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 tint;
+        uniform vec2 fade;
+        varying vec3 vToCamera;
+        void main() {
+          gl_FragColor = vec4(tint, 0.065 * smoothstep(fade.x, fade.y, length(vToCamera)));
+          #include <colorspace_fragment>
+        }`,
     }),
   );
 }
@@ -186,11 +210,19 @@ function createAtmosphere({ radius, atmosphere }: PlanetConfig): Overlay {
       side: BackSide,
       depthWrite: false,
       blending: AdditiveBlending,
-      uniforms: { tint: { value: new Vector3(...atmosphere) }, edge: { value: edge } },
+      uniforms: {
+        tint: { value: new Vector3(...atmosphere) },
+        edge: { value: edge },
+        fade: { value: new Vector2(outer, outer + ATMOSPHERE_FADE) },
+      },
       vertexShader: /* glsl */ `
+        uniform vec2 fade;
         varying vec3 vNormal;
         varying vec3 vToCamera;
+        varying float vStrength;
         void main() {
+          // Worked out per camera, as each part of a split screen has its own.
+          vStrength = smoothstep(fade.x, fade.y, distance(cameraPosition, modelMatrix[3].xyz));
           vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
           vNormal = normalize(normalMatrix * normalize(position));
           vToCamera = -viewPosition.xyz;
@@ -201,10 +233,11 @@ function createAtmosphere({ radius, atmosphere }: PlanetConfig): Overlay {
         uniform float edge;
         varying vec3 vNormal;
         varying vec3 vToCamera;
+        varying float vStrength;
         void main() {
           float depth = max(dot(normalize(vNormal), -normalize(vToCamera)), 0.0) / edge;
           float glow = min(depth, 1.0);
-          gl_FragColor = vec4(tint, glow * glow * glow * 0.8);
+          gl_FragColor = vec4(tint, glow * glow * glow * 0.8 * vStrength);
         }`,
     }),
   );

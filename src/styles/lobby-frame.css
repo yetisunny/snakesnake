@@ -1,0 +1,183 @@
+/*
+ * On larger screens, every mode uses the same frame, so that nothing moves when someone switches:
+ *
+ *   header
+ *   large card | players
+ *   arena and rules
+ *   length and start
+ *
+ * Online, the room is above the players, or in their place while nobody is there. On a big screen,
+ * the room takes the place of the large card. What isn't used stays there unseen, as its animation
+ * would start again otherwise.
+ */
+@media (min-width: 768px) {
+  .lobby-shell {
+    /* All other parts together, with the space around them. */
+    --others: 370px;
+    --middle: clamp(344px, calc(100dvh - var(--others)), 420px);
+    /* In the centre, but not depending on what is inside. */
+    margin: max(0px, calc((100dvh - var(--others) - var(--middle)) / 2)) auto auto;
+  }
+
+  .lobby-header {
+    display: grid;
+    /* Equal sides keep the modes in the middle. */
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .count-bar {
+    justify-self: end;
+  }
+  .count-bar.unused {
+    visibility: hidden;
+  }
+
+  .sheet-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .fighters-section,
+  .fighter-picker {
+    display: contents;
+  }
+  .hero {
+    grid-area: 1 / 1 / 3 / 2;
+    min-height: var(--middle);
+  }
+  .roster {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+  .lobby-footer {
+    grid-column: 1 / 3;
+  }
+  .play-btn {
+    min-width: 264px;
+  }
+
+  #lan-panel {
+    grid-area: 1 / 2 / 3 / 3;
+    min-width: 0;
+    max-height: var(--middle);
+    overflow-y: auto;
+  }
+  .count-bar .count-label {
+    min-width: 58px;
+  }
+  #lan-panel.show:not(.party):is([data-view='idle'], [data-view='connecting'])
+    ~ .fighters-section
+    .roster,
+  .party-screen .hero {
+    visibility: hidden;
+  }
+
+  /* In a room: a low panel, with lower chips below it. */
+  #lan-panel:not(.party):is([data-view='hosting'], [data-view='joined']) {
+    grid-row: 1 / 2;
+    gap: 8px;
+    /* What the chips leave. */
+    max-height: calc(var(--middle) - 154px);
+  }
+  #lan-panel.show:not(.party):is([data-view='hosting'], [data-view='joined'])
+    ~ .fighters-section
+    .roster {
+    grid-row: 2 / 3;
+    gap: 6px;
+  }
+  #lan-panel.show:not(.party) ~ .fighters-section .roster-pick {
+    min-height: 40px;
+    padding-block: 0;
+  }
+  #lan-panel.show:not(.party) ~ .fighters-section .roster-canvas {
+    width: 40px;
+    height: 40px;
+  }
+  #lan-panel:not(.party) .lan-card[data-for='hosting'] {
+    padding: 8px 10px;
+  }
+  #lan-panel:not(.party) #btn-room-qr {
+    width: 70px;
+    height: 70px;
+    padding: 4px;
+  }
+  /* Codes for playing without internet: only when they are of use. */
+  #lan-panel[data-view='hosting']:not(.offline, .uses-codes) .direct-panel {
+    display: none;
+  }
+  /* An invite needs the room of the chips too. */
+  #lan-panel:not(.party)[data-view='hosting']:has(.direct-panel[open]) {
+    grid-row: 1 / 3;
+    max-height: var(--middle);
+  }
+  #lan-panel.show:not(.party)[data-view='hosting']:has(.direct-panel[open])
+    ~ .fighters-section
+    .roster {
+    visibility: hidden;
+  }
+
+  /* The room of a big screen, with a code that can be read from the couch. */
+  #lan-panel.party[data-view='hosting'] {
+    grid-column: 1 / 2;
+    position: relative;
+    justify-content: space-between;
+  }
+  #lan-panel.party[data-view='hosting'] .lan-status-badge {
+    position: absolute;
+    top: 24px;
+    right: 24px;
+  }
+  #lan-panel.party[data-view='hosting'] .lan-card {
+    flex: 1;
+  }
+  #lan-panel.party .lan-qr-thumb {
+    width: min(calc(var(--middle) - 134px), 26cqw);
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 980px) {
+  .lobby-shell {
+    --others: 474px;
+  }
+  /* The short names leave room for the number of players. */
+  .mode-long,
+  .brand-tag,
+  .brand-sub,
+  .count-bar .count-label {
+    display: none;
+  }
+  .mobile-only-inline {
+    display: inline;
+  }
+  #lan-panel.party .lan-card {
+    gap: 14px;
+  }
+  #lan-panel.party .lan-qr-thumb {
+    width: min(calc(var(--middle) - 160px), 23cqw);
+  }
+  #lan-panel.party .lan-code-box {
+    padding: 4px 12px;
+    font-size: 1.7rem;
+  }
+  .slot-body {
+    grid-template-columns: 110px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .roster-canvas {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 767px) {
+  /* The same height for each tab, or the tabs would move while someone taps them. */
+  .sheet-body {
+    flex: 0 1 min(50dvh, 340px);
+  }
+  .lobby-sheet {
+    max-height: 80dvh;
+  }
+  .party-guest .sheet-body {
+    flex-basis: min(60dvh, 400px);
+  }
+}

@@ -100,7 +100,8 @@ export class Game {
   private readonly lan = new Lan(this.lobby, {
     onGo: () => {
       if (!this.match) this.startMatch();
-      else if (this.match.phase === 'OVER') this.nextRound();
+      // The captain's phone is done sooner than this screen, which first shows the last crash.
+      else if (this.match.phase === 'OVER' && this.resultsRead) this.nextRound();
     },
     onStart: (match) => {
       this.show(match);
@@ -239,9 +240,7 @@ export class Game {
     const { match, lobby } = this;
     if (this.lan.isCaptain && match?.phase === 'OVER') {
       // Not at once, as the captain is still pressing jump when a round ends.
-      if (this.roundOver.isOpen && performance.now() - this.resultsAt > RESULTS_LOCK_MS) {
-        this.lan.guest?.go();
-      }
+      if (this.resultsRead) this.lan.guest?.go();
       return;
     }
     if (!match || !this.lan.isInCharge || !this.canMoveOn) return;
@@ -255,6 +254,10 @@ export class Game {
     }
     this.round++;
     this.startRound();
+  }
+
+  private get resultsRead(): boolean {
+    return this.roundOver.isOpen && performance.now() - this.resultsAt > RESULTS_LOCK_MS;
   }
 
   /** A round can only be skipped once no person is left in it, or a slip on R would end it. */
@@ -297,6 +300,8 @@ export class Game {
   };
 
   private show(match: Match): void {
+    // Someone else can start the match while a code is enlarged here.
+    for (const dialog of document.querySelectorAll('dialog')) dialog.close();
     this.clearScene();
     this.match = match;
     this.showArena();
@@ -645,7 +650,7 @@ export class Game {
       if (!pad || !phase) continue;
       const over = phase === 'OVER';
       // Not at once, as people are still jumping when a round ends.
-      const ready = this.roundOver.isOpen && performance.now() - this.resultsAt > RESULTS_LOCK_MS;
+      const ready = this.resultsRead;
       if (ready && pad.wasPressed('start')) this.nextRound();
       else if (ready && !pad.wasPressed('back')) this.padFocus.update(this.roundOver.overlay, pad);
       else if (pad.wasPressed('start') && !over) this.togglePause();

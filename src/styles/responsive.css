@@ -522,7 +522,8 @@
     background: rgba(255, 255, 255, 0.045);
     cursor: pointer;
     flex-shrink: 0;
-    min-width: 96px;
+    /* Fits the longest name, so that the button beside it stays put. */
+    min-width: 108px;
   }
 
   .mls-map {

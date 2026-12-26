@@ -35,6 +35,7 @@ function cable(): [Link, Link] {
 
 class Phone {
   match: RemoteMatch | null = null;
+  paused = false;
   lobby = new Lobby();
   input: RiderInput = NEUTRAL_INPUT;
   problem: LeaveReason | null = null;
@@ -61,7 +62,7 @@ class Phone {
       },
       onStart: (match) => (this.match = match),
       onEnd: () => (this.match = null),
-      onPause: () => undefined,
+      onPause: (paused) => (this.paused = paused),
       onPing: () => undefined,
       readInput: () => this.input,
     });
@@ -189,6 +190,23 @@ describe('a big screen with phones', () => {
     await party.run(0.5);
     expect(late.match?.entrant(late.session.mySlot)).toBeUndefined();
     expect(party.lobby.roundSetup(2).entrants).toHaveLength(3);
+  });
+
+  it('shares a pause, also with who comes in later and in the next match', async () => {
+    const party = new Party();
+    await party.join('Ana', 'Bo');
+    party.start();
+    await party.run(4);
+    party.host.setPaused(true);
+    await party.join('Cas');
+    expect(party.phones.map(({ paused }) => paused)).toEqual([true, true, true]);
+
+    party.host.endMatch();
+    party.start();
+    for (const phone of party.phones) phone.paused = false;
+    party.host.setPaused(true);
+    await party.run(0.1);
+    expect(party.phones.map(({ paused }) => paused)).toEqual([true, true, true]);
   });
 
   it('frees the place of someone who left, before the next round', async () => {

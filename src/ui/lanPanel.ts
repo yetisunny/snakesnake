@@ -108,6 +108,10 @@ export class LanPanel {
     const { state } = this.lan;
     this.panel.classList.toggle('show', this.lobby.mode === 'LAN');
     this.panel.dataset.view = state.view;
+    // Once someone uses the codes, they stay within reach for as long as the room is open.
+    if (state.view !== 'hosting') this.panel.classList.remove('uses-codes');
+    else if (byId('direct-panel', HTMLDetailsElement).open) this.panel.classList.add('uses-codes');
+    this.panel.classList.toggle('offline', state.view === 'hosting' && state.status === 'offline');
     this.panel.classList.toggle('party', this.lobby.party);
     this.panel.classList.toggle('wants-party', this.lan.wantsParty);
     byId('btn-lan-host').textContent = this.lan.wantsParty
@@ -138,14 +142,15 @@ export class LanPanel {
         this.renderRoom(state.code);
         if (state.status === 'offline') {
           this.showStatus('No internet', 'pending');
-          this.note.textContent =
-            'The room code only works with internet, and it keeps trying. Guests who are already in stay connected. To add someone now, make an invite below.';
+          this.note.textContent = this.lan.isScreen
+            ? 'Phones can only join with internet. This keeps trying, and phones that are already in stay connected.'
+            : 'The code works once there is internet again. To add someone now, make an invite below.';
         } else {
           const ready = state.status === 'live';
           this.showStatus(ready ? 'Room open' : 'Opening room…', ready ? 'connected' : 'pending');
           this.note.textContent = this.lan.isScreen
             ? 'Scan the code with your phone. It becomes your controller, and the game plays here. Up to six people; tap an open slot to add a bot.'
-            : 'Friends scan the QR code with their camera, open the link, or type the code. Tap an open slot to fill it with a bot.';
+            : 'Friends scan the code or type it. Tap an open slot to add a bot.';
         }
         break;
     }

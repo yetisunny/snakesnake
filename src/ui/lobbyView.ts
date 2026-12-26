@@ -98,7 +98,8 @@ export class LobbyView {
 
   readonly render = (): void => {
     const { lobby, lan } = this;
-    const isParty = lobby.party || (lobby.mode === 'LAN' && lan.wantsParty);
+    const isParty =
+      lobby.party || (lobby.mode === 'LAN' && lan.wantsParty && lan.state.view !== 'joined');
     for (const [mode, id] of Object.entries(MODE_BUTTONS)) {
       byId(id).classList.toggle('active', mode === lobby.mode && !isParty);
     }
@@ -107,14 +108,15 @@ export class LobbyView {
     document.body.classList.toggle('party-guest', lan.isController);
     document.body.classList.toggle('party-captain', lan.isCaptain);
     byId('tab-lan').classList.toggle('hidden-tab', lobby.mode !== 'LAN');
-    byId('solo-count-bar').hidden = lobby.mode === 'LAN';
+    // Keeps its place, so that nothing else moves.
+    byId('solo-count-bar').classList.toggle('unused', lobby.mode === 'LAN');
     byId('mobile-count-row').classList.toggle('hidden-row', lobby.mode === 'LAN');
     const local = lobby.mode === 'LOCAL';
     const count = local ? lobby.localSlots.length : lobby.soloCount;
     for (const button of countButtons()) {
       const n = Number(button.dataset.n);
       button.classList.toggle('active', n === count);
-      button.hidden = local && n > MAX_LOCAL_HUMANS;
+      button.disabled = local && n > MAX_LOCAL_HUMANS;
     }
     for (const label of document.querySelectorAll<HTMLElement>('.count-label')) {
       setText(label, local ? 'People' : 'Players');

@@ -86,6 +86,7 @@ export class HostSession {
 
   startMatch(match: LocalMatch): void {
     this.match = match;
+    this.paused = false;
     this.trailPoints = [];
     this.sinceSnapshot = 0;
     match.onTrailPoint = (slot, path, point) => {
@@ -99,6 +100,7 @@ export class HostSession {
   endMatch(): void {
     if (!this.match) return;
     this.match = null;
+    this.paused = false;
     this.broadcast({ t: 'end' });
     this.checkSeats();
   }
@@ -232,9 +234,13 @@ export class HostSession {
   /** Brings a guest who arrives during a round up to date. */
   private catchUp(seat: Seat): void {
     const { match } = this;
-    if (this.paused) this.send(seat, { t: 'pause', paused: true });
+    // After the start, which always begins unpaused.
+    const sharePause = () => {
+      if (this.paused) this.send(seat, { t: 'pause', paused: true });
+    };
     if (match?.phase === 'COUNTDOWN') {
       this.send(seat, { t: 'start', setup: match.setup, resume: null });
+      sharePause();
     } else if (match?.phase === 'PLAYING') {
       const { setup, clock, entrants } = match;
       const items = [...match.items.values()];
@@ -243,6 +249,7 @@ export class HostSession {
       const statuses = entrants.map(({ status }) => status);
       const resume = { clock, entrants: statuses, items, hazards, chaos };
       this.send(seat, { t: 'start', setup, resume });
+      sharePause();
       if (this.lobby.party) return;
       // Points still waiting in `trailPoints` go to everyone later, so leave them out here.
       const waiting = countByTrail(this.trailPoints);
